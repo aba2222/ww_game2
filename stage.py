@@ -318,6 +318,7 @@ class SeerStage(StageBase):
         state.current_stage = SeerStage
         state.active_voters = [i for i in range(state.pl_count) if all(tag in state.get_player_tags(i) for tag in SeerStage.who_can_talk())]
         duration = 30
+        await manager.send_personal_message(json.dumps({"type": "chat", "player": "System", "msg": f"请选择要预言的玩家："}), state.active_voters[0])
         await state.start_stage("SeerStage", duration, SeerStage.who_can_talk())
         voters = [i for i in range(state.pl_count) if all(tag in state.get_player_tags(i) for tag in SeerStage.who_can_talk())]
         if not voters:
