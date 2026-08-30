@@ -32,6 +32,7 @@ class GameState:
         self.detonated_wolf = -1 # 记录当前自爆的狼人ID，-1表示无自爆
         self.candidates = [] # 警长竞选候选人名单
         self.active_voters = [] # 当前环节需要投票的人员名单
+        self.win_rule = 0 # 获胜规则，0为屠边，1为屠城
 
     def set_sheriff(self, player_id):
         """设置警长"""
@@ -178,13 +179,18 @@ class GameState:
             return 1
             
         # 2. 如果神职全灭 或 平民全灭，狼人获胜 (屠边规则)
-        if not gods_alive:
-            logging.info("Werewolves won the game! All gods eliminated.")
-            return 2
-        if not villagers_alive:
-            logging.info("Werewolves won the game! All villagers eliminated.")
-            return 2
-            
+        if self.win_rule == 0:
+            if not gods_alive:
+                logging.info("Werewolves won the game! All gods eliminated.")
+                return 2
+            if not villagers_alive:
+                logging.info("Werewolves won the game! All villagers eliminated.")
+                return 2
+        # 屠城规则：狼人数量>=好人数量，则狼人获胜
+        else:
+            if wolves_alive >= gods_alive + villagers_alive():
+                return 2    
+
         return 0
     
     async def get_new_message(self, player_id : int, data : str):
