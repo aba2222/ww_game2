@@ -1,7 +1,16 @@
 # WW_GAME
 
-Use it to run:
+基于 FastAPI 的狼人杀网页游戏。
 
-``` bash
+## 运行
+
+```bash
+pip install -r requirements.txt
 uvicorn main:app --reload
+```
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
 ```
