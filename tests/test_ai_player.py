@@ -162,6 +162,48 @@ class AIPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         ai.ask_ai.assert_not_awaited()
 
+    async def test_does_not_chat_but_can_vote_during_sheriff_election(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.tag = ["VILLAGER", "ALIVE"]
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "vote", "target": -99, "msg": null}}')
+
+        result = await ai.handle_message(json.dumps({
+            "type": "stage_start",
+            "stage": "SheriffElectionStage",
+            "speaker": -1,
+        }))
+
+        self.assertEqual({"type": "vote", "target": -99, "msg": None}, result)
+        ai.ask_ai.assert_awaited_once()
+
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "chat", "msg": "竞选发言"}}')
+        result = await ai.handle_message(json.dumps({
+            "type": "chat",
+            "player": "System",
+            "msg": "请选择是否竞选警长",
+        }))
+
+        self.assertIsNone(result)
+        ai.ask_ai.assert_awaited_once()
+
+    async def test_passes_vote_stage_decision_to_server(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.game_state = {
+            "current_stage": "DiscussionStage",
+            "current_speaker": 0,
+        }
+        ai.tag = ["VILLAGER", "ALIVE"]
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "vote", "target": 1, "msg": null}}')
+
+        result = await ai.handle_message(json.dumps({
+            "type": "stage_start",
+            "stage": "EliminationVoteStage",
+            "speaker": -1,
+        }))
+
+        self.assertEqual({"type": "vote", "target": 1, "msg": None}, result)
+        ai.ask_ai.assert_awaited_once()
+
 
 if __name__ == "__main__":
     unittest.main()

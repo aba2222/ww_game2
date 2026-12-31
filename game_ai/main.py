@@ -123,6 +123,8 @@ class AIPlayer:
         stage = self.game_state.get("current_stage")
         if stage == "Waiting":
             return False
+        if stage == "SheriffElectionStage":
+            return False
 
         if self.is_speech_stage():
             return self.game_state.get("current_speaker") == self.player_id
@@ -199,7 +201,7 @@ def main():
     token = input("请输入Token：")
     ai = AIPlayer(
         player_id=player_id,
-        uri=f"wss://2ef98564.r50.cpolar.top/ws/{player_id}?token={token}",
+        uri=f"ws://127.0.0.1:8000/ws/{player_id}?token={token}",
     )
     try:
         asyncio.run(ai.run())
