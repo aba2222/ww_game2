@@ -89,6 +89,33 @@ class WinRuleTests(unittest.TestCase):
 
 
 class MessageAndSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chat_rejects_player_when_another_player_is_speaking(self):
+        state = GameState(make_players(
+            [Tag.VILLAGER, Tag.ALIVE],
+            [Tag.VILLAGER, Tag.ALIVE],
+        ))
+        state.current_stage = type("DiscussionStage", (), {})
+        state.current_speaker = 1
+
+        with patch("state.manager.broadcast", new_callable=AsyncMock) as broadcast:
+            await state.get_new_message(0, json.dumps({"type": "chat", "msg": "not my turn"}))
+
+        broadcast.assert_not_awaited()
+        self.assertEqual([], state.message_history)
+
+    async def test_chat_accepts_current_speaker(self):
+        state = GameState(make_players(
+            [Tag.VILLAGER, Tag.ALIVE],
+            [Tag.VILLAGER, Tag.ALIVE],
+        ))
+        state.current_stage = type("DiscussionStage", (), {})
+        state.current_speaker = 1
+
+        with patch("state.manager.broadcast", new_callable=AsyncMock) as broadcast:
+            await state.get_new_message(1, json.dumps({"type": "chat", "msg": "my turn"}))
+
+        broadcast.assert_awaited_once()
+
     async def test_chat_broadcast_includes_sender_and_updates_history(self):
         state = GameState(make_players(
             [Tag.VILLAGER, Tag.ALIVE],

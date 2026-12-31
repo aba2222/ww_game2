@@ -6,7 +6,7 @@ import websockets
 import os
 from openai import AsyncOpenAI
 
-client = AsyncOpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
+client = None
 
 SYSTEM_PROMPT = Path(
     Path(__file__).parent / "new_prompt.txt"
@@ -53,10 +53,16 @@ class AIPlayer:
         if msg.get("type") == "chat" and msg.get("player") == self.player_id:
             return None
 
-        # 没有轮到自己就不用发言
-        if self.game_state["current_stage"] in ("DiscussionStage", "Discussion", "SheriffSpeech"):
-            if self.game_state["current_speaker"] not in (self.player_id, -1):
-                self.saved_msg.append(message)
+        # 未轮到自己时忽略其他玩家发言，避免把无权发言阶段的聊天送入模型。
+        if self.game_state.get("current_stage") in (
+            "DiscussionStage",
+            "Discussion",
+            "SheriffSpeechStage",
+            "SheriffSpeech",
+            "Testament",
+            "TestamentStage",
+        ):
+            if self.game_state.get("current_speaker") not in (self.player_id, -1):
                 return None
         result_text = await self.ask_ai(message)
         result = json.loads(result_text)
@@ -69,6 +75,13 @@ class AIPlayer:
         return result.get("action")
 
     async def ask_ai(self, message):
+        global client
+        if client is None:
+            client = AsyncOpenAI(
+                api_key=os.environ["DEEPSEEK_API_KEY"],
+                base_url="https://api.deepseek.com",
+            )
+
         system_prompt = f"""
 {SYSTEM_PROMPT}
 {self.get_special_prompt()}
@@ -119,20 +132,23 @@ class AIPlayer:
 
         return ""
 
-id = int(input("请输入ID："))
-token = input("请输入Token：")
+def main():
+    player_id = int(input("请输入ID："))
+    token = input("请输入Token：")
+    ai = AIPlayer(
+        player_id=player_id,
+        uri=f"wss://2ef98564.r50.cpolar.top/ws/{player_id}?token={token}",
+    )
+    try:
+        asyncio.run(ai.run())
+    except KeyboardInterrupt:
+        print("AI已退出")
+    except Exception as e:
+        print(f"遇到错误：{e}")
+        traceback.print_exc()
+    finally:
+        print(f"游戏记忆：{ai.game_memory}")
 
-ai = AIPlayer(
-    player_id=id,
-    uri=f"wss://2ef98564.r50.cpolar.top/ws/{id}?token={token}"
-)
 
-try:
-    asyncio.run(ai.run())
-except KeyboardInterrupt:
-    print("AI已退出")
-except Exception as e:
-    print(f"遇到错误：{e}")
-    traceback.print_exc()
-finally:
-    print(f"游戏记忆：{ai.game_memory}")
+if __name__ == "__main__":
+    main()

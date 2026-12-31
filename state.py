@@ -219,9 +219,11 @@ class GameState:
             if not isinstance(msg.get("msg"), str):
                 logging.warning(f"Invalid chat message from player {player_id}")
                 return
-            if self.current_speaker != -1 and player_id != self.current_speaker:
-                logging.info(f"Player {player_id} attempted to speak out of turn")
-                return
+            stage_name = self.current_stage.__name__ if self.current_stage else ""
+            if stage_name in ["DiscussionStage", "SheriffSpeechStage", "TestamentStage"]:
+                if player_id != self.current_speaker:
+                    logging.info(f"Player {player_id} attempted to speak out of turn")
+                    return
 
             logging.info(f"{player_id}: {msg['msg']}")
             msg["player"] = player_id

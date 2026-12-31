@@ -475,6 +475,11 @@
             document.getElementById('btn-up').style.display = (stage === "SheriffElectionStage") ? "block" : "none";
             document.getElementById('btn-det').style.display = ["DayStage", "SheriffElectionStage"].includes(stage) ? "block" : "none";
             document.getElementById('btn-end-speech').style.display = (["Discussion", "DiscussionStage"].includes(stage) && speaker === myId) ? "block" : "none";
+
+            const speechStages = ["Discussion", "DiscussionStage", "SheriffSpeech", "SheriffSpeechStage", "Testament", "TestamentStage"];
+            const canSpeak = !speechStages.includes(stage) || speaker === myId;
+            document.getElementById('msg-in').disabled = !canSpeak;
+            document.querySelector('.bottom-shelf .btn-main').disabled = !canSpeak;
         }
 
         function append(m) {
@@ -495,7 +500,7 @@
 
         function sendMsg() {
             const i = document.getElementById('msg-in');
-            if(!i.value.trim()) return;
+            if(i.disabled || !i.value.trim()) return;
             ws.send(JSON.stringify({type:'chat', msg:i.value}));
             i.value = '';
         }
