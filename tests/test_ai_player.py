@@ -92,6 +92,76 @@ class AIPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({"type": "chat", "msg": "AI reply"}, result)
         ai.ask_ai.assert_awaited_once()
 
+    async def test_does_not_process_speech_stage_without_a_speaker(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.game_state = {
+            "current_stage": "DiscussionStage",
+            "current_speaker": -1,
+        }
+        ai.ask_ai = AsyncMock()
+
+        result = await ai.handle_message(json.dumps({
+            "type": "chat",
+            "player": "System",
+            "msg": "当前没有发言者",
+        }))
+
+        self.assertIsNone(result)
+        ai.ask_ai.assert_not_awaited()
+
+    async def test_filters_chat_when_ai_is_not_the_speaker(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.game_state = {
+            "current_stage": "DiscussionStage",
+            "current_speaker": 1,
+        }
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "chat", "msg": "越权发言"}}')
+
+        result = await ai.handle_message(json.dumps({
+            "type": "stage_start",
+            "stage": "DiscussionStage",
+            "speaker": 1,
+        }))
+
+        self.assertIsNone(result)
+        ai.ask_ai.assert_not_awaited()
+
+    async def test_filters_chat_after_ai_response_when_speaker_changes(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.tag = ["VILLAGER", "ALIVE"]
+
+        async def change_speaker(*args):
+            ai.game_state["current_speaker"] = 1
+            return '{"action": {"type": "chat", "msg": "越权发言"}}'
+
+        ai.ask_ai = AsyncMock(side_effect=change_speaker)
+
+        result = await ai.handle_message(json.dumps({
+            "type": "stage_start",
+            "stage": "DiscussionStage",
+            "speaker": 0,
+        }))
+
+        self.assertIsNone(result)
+
+    async def test_does_not_speak_during_waiting_stage(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.game_state = {
+            "current_stage": "Waiting",
+            "current_speaker": -1,
+        }
+        ai.tag = ["VILLAGER", "ALIVE"]
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "chat", "msg": "开局闲聊"}}')
+
+        result = await ai.handle_message(json.dumps({
+            "type": "chat",
+            "player": "System",
+            "msg": "等待游戏开始",
+        }))
+
+        self.assertIsNone(result)
+        ai.ask_ai.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

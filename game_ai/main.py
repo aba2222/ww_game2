@@ -71,6 +71,8 @@ class AIPlayer:
                 self._requested_speech_key = speech_key
         if msg.get("type") == "sound":
             return None
+        if self.game_state.get("current_stage") == "Waiting":
+            return None
         #自己不用处理自己的发言
         if msg.get("type") == "chat" and msg.get("player") == self.player_id:
             return None
@@ -84,7 +86,7 @@ class AIPlayer:
             "Testament",
             "TestamentStage",
         ):
-            if self.game_state.get("current_speaker") not in (self.player_id, -1):
+            if self.game_state.get("current_speaker") != self.player_id:
                 return None
             if not is_stage_start and self._requested_speech_key:
                 stage_speaker = (
@@ -101,7 +103,11 @@ class AIPlayer:
         for memory in new_memories:
             self.game_memory.append(memory)
 
-        return result.get("action")
+        action = result.get("action")
+        if action and action.get("type") == "chat" and not self.can_speak():
+            return None
+
+        return action
 
     def is_speech_stage(self):
         return self.game_state.get("current_stage") in (
@@ -112,6 +118,22 @@ class AIPlayer:
             "Testament",
             "TestamentStage",
         )
+
+    def can_speak(self):
+        stage = self.game_state.get("current_stage")
+        if stage == "Waiting":
+            return False
+
+        if self.is_speech_stage():
+            return self.game_state.get("current_speaker") == self.player_id
+
+        if "ALIVE" not in self.tag:
+            return False
+
+        if stage == "WereWolfStage":
+            return "WEREWOLF" in self.tag or "WOLFKING" in self.tag
+
+        return True
 
     async def ask_ai(self, message):
         global client
