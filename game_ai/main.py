@@ -20,6 +20,7 @@ class AIPlayer:
         self.game_state = {}
         self.tag = []
         self.saved_msg = []
+        self._requested_speech_key = None
 
     async def run(self):
         try:
@@ -34,12 +35,23 @@ class AIPlayer:
                         await ws.send(
                             json.dumps(decision, ensure_ascii=False)
                         )
+                        if (
+                            decision.get("type") == "chat"
+                            and self.is_speech_stage()
+                            and self.game_state.get("current_speaker") == self.player_id
+                        ):
+                            await ws.send(json.dumps({
+                                "type": "end_speech",
+                                "target": None,
+                                "msg": None,
+                            }, ensure_ascii=False))
         except asyncio.CancelledError:
             print("AI任务已取消")
             raise
 
     async def handle_message(self, message):
         msg = json.loads(message)
+        is_stage_start = msg.get("type") == "stage_start"
         if msg.get("type") == "sync":
             self.game_state = msg
             self.tag = msg["players"][self.player_id]["tags"]
@@ -47,6 +59,16 @@ class AIPlayer:
         if msg.get("type") == "stage_start":
             self.game_state["current_stage"] = msg.get("stage")
             self.game_state["current_speaker"] = msg.get("speaker")
+            if self.is_speech_stage():
+                speech_key = (
+                    self.game_state.get("current_stage"),
+                    self.game_state.get("current_speaker"),
+                )
+                if speech_key[1] != self.player_id:
+                    return None
+                if self._requested_speech_key == speech_key:
+                    return None
+                self._requested_speech_key = speech_key
         if msg.get("type") == "sound":
             return None
         #自己不用处理自己的发言
@@ -64,6 +86,13 @@ class AIPlayer:
         ):
             if self.game_state.get("current_speaker") not in (self.player_id, -1):
                 return None
+            if not is_stage_start and self._requested_speech_key:
+                stage_speaker = (
+                    self.game_state.get("current_stage"),
+                    self.game_state.get("current_speaker"),
+                )
+                if stage_speaker == self._requested_speech_key:
+                    return None
         result_text = await self.ask_ai(message)
         result = json.loads(result_text)
 
@@ -73,6 +102,16 @@ class AIPlayer:
             self.game_memory.append(memory)
 
         return result.get("action")
+
+    def is_speech_stage(self):
+        return self.game_state.get("current_stage") in (
+            "Discussion",
+            "DiscussionStage",
+            "SheriffSpeech",
+            "SheriffSpeechStage",
+            "Testament",
+            "TestamentStage",
+        )
 
     async def ask_ai(self, message):
         global client

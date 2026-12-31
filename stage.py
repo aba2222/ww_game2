@@ -128,6 +128,7 @@ class SheriffElectionStage(StageBase):
             for pid in list(candidates):
                 if pid not in state.candidates: continue
                 state.current_speaker = pid
+                state.speech_ended = False
                 duration = 45
                 state.current_stage = SheriffSpeechStage
                 await state.start_stage("SheriffSpeech", duration)
@@ -135,7 +136,9 @@ class SheriffElectionStage(StageBase):
                 for _ in range(duration * 10):
                     if state.detonated_wolf != -1: raise DetonateInterrupt()
                     if pid not in state.candidates: break
+                    if state.speech_ended: break
                     await asyncio.sleep(0.1)
+                state.speech_ended = False
             
             state.current_speaker = -1
             candidates = state.candidates
@@ -391,8 +394,13 @@ class DayStage(StageBase):
                         state.current_stage = TestamentStage
                         state.active_voters = []
                         state.current_speaker = pid
+                        state.speech_ended = False
                         await state.start_stage("Testament", 30)
-                        await asyncio.sleep(30)
+                        for _ in range(30 * 10):
+                            if state.speech_ended or state.current_speaker != pid:
+                                break
+                            await asyncio.sleep(0.1)
+                        state.speech_ended = False
                     state.current_speaker = -1
                 state.last_night_killed = []
             else:

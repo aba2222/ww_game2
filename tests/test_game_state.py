@@ -89,6 +89,30 @@ class WinRuleTests(unittest.TestCase):
 
 
 class MessageAndSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sheriff_speech_accepts_end_speech(self):
+        state = GameState(make_players(
+            [Tag.VILLAGER, Tag.ALIVE],
+            [Tag.VILLAGER, Tag.ALIVE],
+        ))
+        state.current_stage = type("SheriffSpeechStage", (), {})
+        state.current_speaker = 0
+
+        await state.get_new_message(0, json.dumps({"type": "end_speech"}))
+
+        self.assertTrue(state.speech_ended)
+
+    async def test_testament_accepts_end_speech(self):
+        state = GameState(make_players(
+            [Tag.VILLAGER],
+            [Tag.VILLAGER, Tag.ALIVE],
+        ))
+        state.current_stage = type("TestamentStage", (), {})
+        state.current_speaker = 0
+
+        await state.get_new_message(0, json.dumps({"type": "end_speech"}))
+
+        self.assertTrue(state.speech_ended)
+
     async def test_chat_rejects_player_when_another_player_is_speaking(self):
         state = GameState(make_players(
             [Tag.VILLAGER, Tag.ALIVE],

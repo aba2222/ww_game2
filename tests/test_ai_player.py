@@ -6,6 +6,39 @@ from game_ai.main import AIPlayer
 
 
 class AIPlayerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_speech_stage_asks_ai_only_once(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.ask_ai = AsyncMock(return_value='{"action": {"type": "chat", "msg": "一次发言"}}')
+
+        stage_start = json.dumps({
+            "type": "stage_start",
+            "stage": "SheriffSpeech",
+            "speaker": 0,
+        })
+        first = await ai.handle_message(stage_start)
+        second = await ai.handle_message(json.dumps({
+            "type": "chat",
+            "player": "System",
+            "msg": "轮到你发言",
+        }))
+
+        self.assertEqual({"type": "chat", "msg": "一次发言"}, first)
+        self.assertIsNone(second)
+        ai.ask_ai.assert_awaited_once()
+
+    async def test_ai_ignores_speech_stage_for_another_speaker(self):
+        ai = AIPlayer(0, "ws://example.test")
+        ai.ask_ai = AsyncMock()
+
+        result = await ai.handle_message(json.dumps({
+            "type": "stage_start",
+            "stage": "Testament",
+            "speaker": 1,
+        }))
+
+        self.assertIsNone(result)
+        ai.ask_ai.assert_not_awaited()
+
     async def test_sync_updates_identity_and_game_state(self):
         ai = AIPlayer(0, "ws://example.test")
         sync = {

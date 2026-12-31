@@ -248,7 +248,15 @@ class GameState:
             await manager.broadcast(formatted_msg)
 
         elif msg["type"] == "end_speech":
-            if self.current_stage and self.current_stage.__name__ == "DiscussionStage" and player_id == self.current_speaker:
+            if (
+                self.current_stage
+                and self.current_stage.__name__ in [
+                    "DiscussionStage",
+                    "SheriffSpeechStage",
+                    "TestamentStage",
+                ]
+                and player_id == self.current_speaker
+            ):
                 self.speech_ended = True
 
         elif msg["type"] == "vote":
@@ -260,6 +268,9 @@ class GameState:
 
             # 特殊指令：上警报名 (-99)
             if target == -99 and stage_name == "SheriffElectionStage":
+                if Tag.ALIVE not in player_tags:
+                    logging.info(f"Dead player {player_id} attempted to register for sheriff election")
+                    return
                 if player_id not in self.candidates:
                     self.candidates.append(player_id)
                     await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"玩家 {player_id} 已报名竞选警长。"}))
