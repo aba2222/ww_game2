@@ -18,6 +18,19 @@
             --wolf-color: #ff2e63;
         }
 
+        body[data-theme="minimal"] {
+            --bg-color: #121212;
+            --bg-gradient: #121212;
+            --panel-bg: #1d1d1f;
+            --accent-color: #e34d59;
+            --text-main: #f4f1ee;
+            --text-dim: #aaa6a2;
+            --alive-color: #53b985;
+            --dead-color: #555;
+            --sheriff-color: #f9d423;
+            --wolf-color: #e34d59;
+        }
+
         [v-cloak] { display: none !important; }
 
         #app {
@@ -146,6 +159,25 @@
             border-bottom: 1px solid rgba(255,255,255,0.05);
         }
 
+        .top-bar-actions {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        .settings-button {
+            border: 1px solid var(--line-color, rgba(255,255,255,0.16));
+            border-radius: 10px;
+            background: var(--panel-bg);
+            color: var(--text-main);
+            padding: 9px 13px;
+            cursor: pointer;
+        }
+
+        .settings-button:hover {
+            border-color: var(--accent-color);
+        }
+
         .status-group { display: flex; gap: 30px; }
         .status-item { text-align: center; }
         .status-label { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; margin-bottom: 5px; }
@@ -206,15 +238,46 @@
 
         .bubble.user {
             align-self: flex-start;
-            background: #2b2e4a;
+            background: var(--bubble-user, #2b2e4a);
             border-bottom-left-radius: 2px;
         }
 
         .bubble.me {
             align-self: flex-end;
-            background: #e94560;
+            background: var(--accent-color);
             color: white;
             border-bottom-right-radius: 2px;
+        }
+
+        body[data-theme="minimal"] .bubble.user {
+            background: #28282b;
+            border: 1px solid #3a3a3d;
+        }
+
+        body[data-theme="minimal"] .sidebar,
+        body[data-theme="minimal"] .top-bar,
+        body[data-theme="minimal"] .bottom-shelf {
+            background: var(--panel-bg);
+        }
+
+        body[data-theme="minimal"] .sidebar {
+            border-right-color: #3a3a3d;
+            box-shadow: none;
+        }
+
+        body[data-theme="minimal"] .top-bar,
+        body[data-theme="minimal"] .bottom-shelf {
+            border-color: #3a3a3d;
+        }
+
+        body[data-theme="minimal"] .player-card,
+        body[data-theme="minimal"] .bubble.sys {
+            background: #28282b;
+            border-color: #3a3a3d;
+        }
+
+        body[data-theme="minimal"] .btn-main {
+            background: var(--accent-color);
         }
 
         .bubble-name {
@@ -325,6 +388,91 @@
             color: white;
             box-sizing: border-box;
         }
+
+        .settings-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 3000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.72);
+        }
+
+        .settings-page {
+            width: min(460px, 100%);
+            border: 1px solid #3a3a3d;
+            border-radius: 18px;
+            padding: 26px;
+            background: var(--panel-bg);
+            color: var(--text-main);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+        }
+
+        .settings-page h2 {
+            margin: 0 0 8px;
+        }
+
+        .settings-description {
+            margin: 0 0 22px;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+
+        .theme-options {
+            display: grid;
+            gap: 12px;
+        }
+
+        .theme-option {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            border: 1px solid #3a3a3d;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            cursor: pointer;
+        }
+
+        .theme-option.selected {
+            border-color: var(--accent-color);
+        }
+
+        .theme-option input {
+            accent-color: var(--accent-color);
+        }
+
+        .theme-preview {
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            flex: none;
+            background: #302b63;
+            border: 2px solid #e94560;
+        }
+
+        .theme-preview.minimal {
+            background: #121212;
+            border-color: #e34d59;
+        }
+
+        .settings-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 22px;
+        }
+
+        .settings-close {
+            border: 0;
+            border-radius: 10px;
+            padding: 10px 18px;
+            background: var(--accent-color);
+            color: white;
+            cursor: pointer;
+            font-weight: 700;
+        }
     </style>
 </head>
 <body>
@@ -380,12 +528,15 @@
                     </div>
                 </div>
 
-                <div class="timer-box">
-                    <svg class="timer-svg" width="50" height="50">
-                        <circle class="timer-circle" cx="25" cy="25" r="20"
-                                :style="{ strokeDashoffset: timerOffset }"></circle>
-                    </svg>
-                    <div id="timer-num" class="timer-text">{{ timeLeft }}</div>
+                <div class="top-bar-actions">
+                    <button class="settings-button" type="button" @click="openSettings">设置</button>
+                    <div class="timer-box">
+                        <svg class="timer-svg" width="50" height="50">
+                            <circle class="timer-circle" cx="25" cy="25" r="20"
+                                    :style="{ strokeDashoffset: timerOffset }"></circle>
+                        </svg>
+                        <div id="timer-num" class="timer-text">{{ timeLeft }}</div>
+                    </div>
                 </div>
             </header>
 
@@ -414,6 +565,32 @@
                 <button class="btn-main" :disabled="!canSpeak || !draft.trim()" @click="sendMessage">&gt;</button>
             </footer>
         </main>
+
+        <div v-if="settingsOpen" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" @click.self="closeSettings">
+            <section class="settings-page">
+                <h2 id="settings-title">游戏设置</h2>
+                <p class="settings-description">选择一个主题，设置会保存在此浏览器中。</p>
+                <div class="theme-options">
+                    <label class="theme-option" :class="{ selected: theme === 'classic' }">
+                        <input v-model="theme" type="radio" value="classic" @change="applyTheme">
+                        <span class="theme-preview"></span>
+                        <span>
+                            <strong>经典紫色</strong>
+                        </span>
+                    </label>
+                    <label class="theme-option" :class="{ selected: theme === 'minimal' }">
+                        <input v-model="theme" type="radio" value="minimal" @change="applyTheme">
+                        <span class="theme-preview minimal"></span>
+                        <span>
+                            <strong>简约主题</strong>
+                        </span>
+                    </label>
+                </div>
+                <div class="settings-actions">
+                    <button class="settings-close" type="button" @click="closeSettings">完成</button>
+                </div>
+            </section>
+        </div>
     </div>
 
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
@@ -440,8 +617,26 @@
                 const draft = Vue.ref('');
                 const chatFlow = Vue.ref(null);
                 const pendingTargetId = Vue.ref(null);
+                const settingsOpen = Vue.ref(false);
+                const savedTheme = localStorage.getItem('game-theme');
+                const theme = Vue.ref(savedTheme === 'classic' ? 'classic' : 'minimal');
                 let socket = null;
                 let timerInterval = null;
+
+                function applyTheme() {
+                    document.body.dataset.theme = theme.value;
+                    localStorage.setItem('game-theme', theme.value);
+                }
+
+                function openSettings() {
+                    settingsOpen.value = true;
+                }
+
+                function closeSettings() {
+                    settingsOpen.value = false;
+                }
+
+                applyTheme();
 
                 async function checkGameStatus() {
                     try {
@@ -581,9 +776,9 @@
                 return {
                     loginId, loginToken, connecting, connected, connectionError, configurationMessage, myId, players,
                     messages, turn, stage, stageLabel, roleTags, timeLeft, timerOffset, draft,
-                    chatFlow, pendingTargetId, canSpeak, showJoin, showDetonate, showEndSpeech,
+                    chatFlow, pendingTargetId, settingsOpen, theme, canSpeak, showJoin, showDetonate, showEndSpeech,
                     connect, selectPlayer, sendVote, sendMessage, triggerJoin, triggerDetonate,
-                    endSpeech, isSystemMessage
+                    endSpeech, isSystemMessage, applyTheme, openSettings, closeSettings
                 };
             }
         }).mount('#app');

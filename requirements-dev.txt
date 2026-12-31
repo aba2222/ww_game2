@@ -1,0 +1,4 @@
+-r requirements.txt
+-r game_ai/requirements.txt
+pytest
+httpx2
