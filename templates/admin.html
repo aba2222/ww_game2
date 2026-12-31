@@ -135,6 +135,36 @@
         .message small { color: var(--muted); display: block; margin-bottom: 5px; }
         .compose { display: grid; gap: 10px; }
         .compose-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+        .token-list { max-height: 180px; overflow: auto; display: grid; gap: 8px; margin-top: 10px; }
+        .token-row { display: grid; grid-template-columns: 70px 1fr; gap: 10px; align-items: center; }
+        .token-row label { color: var(--muted); }
+        .inline-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 12px 0;
+            color: var(--muted);
+        }
+        .toggle-row input { width: auto; }
+        .role-count-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin: 14px 0;
+        }
+        .role-count-item {
+            display: grid;
+            grid-template-columns: 1fr 68px;
+            gap: 8px;
+            align-items: center;
+            padding: 10px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--panel-soft);
+        }
+        .role-count-item label { color: var(--muted); }
+        .role-count-item input { padding: 8px; }
         .hidden { display: none !important; }
         @media (max-width: 800px) {
             .grid { grid-template-columns: 1fr; }
@@ -165,7 +195,35 @@
 
         <div class="grid">
             <section class="panel">
-                <h2>角色配置</h2>
+                <h2>玩家配置与登录开放</h2>
+                <div class="field">
+                    <label for="player-count">玩家个数</label>
+                    <input id="player-count" type="number" min="1" value="6">
+                </div>
+                <div id="token-list" class="token-list"></div>
+                <div class="actions">
+                    <button id="configure-players">保存玩家与 token</button>
+                    <button id="open-lobby" class="secondary">开放登录</button>
+                    <button id="close-lobby" class="secondary">关闭登录</button>
+                </div>
+                <div id="player-config-error" class="error"></div>
+            </section>
+
+            <section class="panel">
+                <h2>角色配置与分配</h2>
+                <label class="toggle-row">
+                    <input id="identity-visibility" type="checkbox" checked>
+                    查看所有玩家身份
+                </label>
+                <div class="field">
+                    <label for="assignment-mode">分配方式</label>
+                    <select id="assignment-mode">
+                        <option value="random">选定角色后随机分配</option>
+                        <option value="manual">手动分配角色</option>
+                    </select>
+                </div>
+                <h3 style="font-size:.9rem;margin:18px 0 8px;">本轮启用角色与数量</h3>
+                <div id="role-count-grid" class="role-count-grid"></div>
                 <div id="role-list" class="roles"></div>
                 <div class="actions">
                     <button id="save-roles">保存角色配置</button>
@@ -203,6 +261,7 @@
         const roleLabels = { Wolf: '狼人', WolfKing: '狼王', Seer: '预言家', Guard: '守卫', Villager: '村民' };
         let token = sessionStorage.getItem('adminToken');
         let passwordConfigured = false;
+        let assignmentDirty = false;
 
         const auth = document.getElementById('auth');
         const consoleEl = document.getElementById('console');
@@ -226,18 +285,63 @@
 
         function render(data) {
             const badge = document.getElementById('game-badge');
-            badge.textContent = data.game_started ? '游戏进行中' : (data.config_complete ? '配置完成，等待启动' : '等待角色配置');
+            badge.textContent = data.game_started
+                ? '游戏进行中'
+                : (data.lobby_open ? '自由聊天室已开放' : (data.config_complete ? '配置完成，等待开放登录' : '等待角色配置'));
             badge.classList.toggle('on', data.game_started);
+            document.getElementById('player-count').value = data.player_count;
+            document.getElementById('configure-players').disabled = data.game_started;
+            document.getElementById('open-lobby').disabled = data.game_started || data.lobby_open;
+            document.getElementById('close-lobby').disabled = data.game_started || !data.lobby_open;
+            document.getElementById('identity-visibility').checked = data.identities_visible;
+            if (!assignmentDirty) {
+                document.getElementById('assignment-mode').value = data.role_assignment_mode;
+            }
+            renderRoleCounts(data.role_counts);
             document.getElementById('save-roles').disabled = data.game_started;
             document.getElementById('start-game').disabled = data.game_started || !data.config_complete;
-            document.getElementById('broadcast-text').disabled = !data.game_started;
-            document.getElementById('broadcast').disabled = !data.game_started;
-            document.getElementById('private-text').disabled = !data.game_started;
-            document.getElementById('private-target').disabled = !data.game_started;
-            document.getElementById('private-send').disabled = !data.game_started;
+            document.getElementById('broadcast-text').disabled = !data.lobby_open && !data.game_started;
+            document.getElementById('broadcast').disabled = !data.lobby_open && !data.game_started;
+            document.getElementById('private-text').disabled = !data.lobby_open && !data.game_started;
+            document.getElementById('private-target').disabled = !data.lobby_open && !data.game_started;
+            document.getElementById('private-send').disabled = !data.lobby_open && !data.game_started;
+            const effectiveAssignment = assignmentDirty
+                ? document.getElementById('assignment-mode').value
+                : data.role_assignment_mode;
+            renderTokens(data.players);
             renderPlayers(data.players);
             renderMessages(data.history);
-            renderRoles(data.players);
+            renderRoles(
+                data.players,
+                !data.identities_visible || effectiveAssignment === 'random',
+                effectiveAssignment,
+                data.role_counts
+            );
+        }
+
+        function renderRoleCounts(counts) {
+            const container = document.getElementById('role-count-grid');
+            const signature = roles.map(role => `${role}:${counts[role] || 0}`).join('|');
+            if (container.dataset.signature === signature) return;
+            container.dataset.signature = signature;
+            container.innerHTML = roles.map(role => `
+                <div class="role-count-item">
+                    <label for="role-count-${role}">${roleLabels[role]}</label>
+                    <input id="role-count-${role}" data-role-count="${role}" type="number" min="0" value="${counts[role] || 0}">
+                </div>
+            `).join('');
+        }
+
+        function renderTokens(players) {
+            const container = document.getElementById('token-list');
+            if (container.dataset.count === String(players.length)) return;
+            container.dataset.count = String(players.length);
+            container.innerHTML = players.map(player => `
+                <div class="token-row">
+                    <label for="token-${player.id}">玩家 ${player.id}</label>
+                    <input id="token-${player.id}" data-token="${player.id}" value="${escapeHtml(player.token)}">
+                </div>
+            `).join('');
         }
 
         function renderPlayers(players) {
@@ -269,14 +373,25 @@
             container.scrollTop = container.scrollHeight;
         }
 
-        function renderRoles(players) {
+        function renderRoles(players, hidden, assignmentMode, roleCounts) {
             const container = document.getElementById('role-list');
-            if (container.children.length) return;
+            const signature = `${assignmentMode}:${hidden}:${roles.map(role => roleCounts[role] || 0).join(',')}:${players.map(player => player.id).join(',')}`;
+            if (container.dataset.signature === signature) return;
+            container.dataset.signature = signature;
+            if (hidden || assignmentMode === 'random') {
+                container.innerHTML = players.map(player => `
+                    <div class="role-row">
+                        <span class="player-id">玩家 ${player.id}</span>
+                        <span class="status">身份保密${assignmentMode === 'random' ? '（随机分配）' : ''}</span>
+                    </div>
+                `).join('');
+                return;
+            }
             container.innerHTML = players.map(player => `
                 <div class="role-row">
                     <span class="player-id">玩家 ${player.id}</span>
                     <select data-player="${player.id}">
-                        ${roles.map(role => `<option value="${role}" ${role === player.identity ? 'selected' : ''}>${roleLabels[role]}</option>`).join('')}
+                        ${roles.filter(role => (roleCounts[role] || 0) > 0).map(role => `<option value="${role}" ${role === (roles.includes(player.identity) ? player.identity : roles.find(candidate => (roleCounts[candidate] || 0) > 0)) ? 'selected' : ''}>${roleLabels[role]}</option>`).join('')}
                     </select>
                 </div>
             `).join('');
@@ -310,11 +425,96 @@
             if (event.key === 'Enter') authenticate();
         });
 
+        document.getElementById('player-count').addEventListener('change', event => {
+            const count = Math.max(1, Number(event.target.value) || 1);
+            event.target.value = count;
+            const container = document.getElementById('token-list');
+            container.dataset.count = '';
+            container.innerHTML = Array.from({ length: count }, (_, playerId) => `
+                <div class="token-row">
+                    <label for="token-${playerId}">玩家 ${playerId}</label>
+                    <input id="token-${playerId}" data-token="${playerId}" value="token_${playerId}">
+                </div>
+            `).join('');
+        });
+
+        document.getElementById('configure-players').addEventListener('click', async () => {
+            document.getElementById('player-config-error').textContent = '';
+            const count = Number(document.getElementById('player-count').value);
+            const tokens = [...document.querySelectorAll('[data-token]')].map(input => input.value);
+            try {
+                await api('/admin/configuration', {
+                    method: 'POST',
+                    body: JSON.stringify({ player_count: count, tokens })
+                });
+                await status();
+            } catch (error) {
+                document.getElementById('player-config-error').textContent = error.message;
+            }
+        });
+
+        async function setLobby(open) {
+            document.getElementById('player-config-error').textContent = '';
+            try {
+                await api('/admin/lobby', { method: 'POST', body: JSON.stringify({ open }) });
+                await status();
+            } catch (error) {
+                document.getElementById('player-config-error').textContent = error.message;
+            }
+        }
+
+        document.getElementById('open-lobby').addEventListener('click', () => setLobby(true));
+        document.getElementById('close-lobby').addEventListener('click', () => setLobby(false));
+
+        document.getElementById('assignment-mode').addEventListener('change', event => {
+            assignmentDirty = true;
+            const container = document.getElementById('role-list');
+            const players = Array.from(
+                { length: Number(document.getElementById('player-count').value) || 1 },
+                (_, id) => ({ id, identity: 'Villager' })
+            );
+            container.dataset.signature = '';
+            renderRoles(players, false, event.target.value, Object.fromEntries(
+                [...document.querySelectorAll('[data-role-count]')].map(input => [input.dataset.roleCount, Number(input.value)])
+            ));
+        });
+
+        document.getElementById('identity-visibility').addEventListener('change', async event => {
+            configError.textContent = '';
+            if (!event.target.checked) {
+                document.getElementById('assignment-mode').value = 'random';
+                assignmentDirty = true;
+            }
+            try {
+                await api('/admin/identity-visibility', {
+                    method: 'POST',
+                    body: JSON.stringify({ visible: event.target.checked })
+                });
+                await status();
+            } catch (error) {
+                configError.textContent = error.message;
+                event.target.checked = !event.target.checked;
+            }
+        });
+
         document.getElementById('save-roles').addEventListener('click', async () => {
             configError.textContent = '';
-            const roleNames = [...document.querySelectorAll('[data-player]')].map(select => select.value);
+            const identitiesHidden = !document.getElementById('identity-visibility').checked;
+            const roleNames = identitiesHidden
+                ? []
+                : [...document.querySelectorAll('[data-player]')].map(select => select.value);
+            const roleCounts = Object.fromEntries(
+                [...document.querySelectorAll('[data-role-count]')].map(input => [input.dataset.roleCount, Number(input.value)])
+            );
             try {
-                await api('/admin/roles', { method: 'POST', body: JSON.stringify({ roles: roleNames }) });
+                const assignment = identitiesHidden
+                    ? 'random'
+                    : document.getElementById('assignment-mode').value;
+                await api('/admin/roles', {
+                    method: 'POST',
+                    body: JSON.stringify({ roles: roleNames, role_counts: roleCounts, assignment })
+                });
+                assignmentDirty = false;
                 await status();
             } catch (error) {
                 configError.textContent = error.message;

@@ -389,6 +389,48 @@
             box-sizing: border-box;
         }
 
+        .game-start-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 4000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(8, 8, 12, 0.94);
+            text-align: center;
+        }
+
+        .game-start-countdown {
+            padding: 38px 48px;
+            border: 2px solid var(--accent-color);
+            border-radius: 24px;
+            background: var(--panel-bg);
+            box-shadow: 0 0 45px var(--accent-color);
+            animation: startPulse 1s ease-in-out infinite alternate;
+        }
+
+        .game-start-countdown strong {
+            display: block;
+            color: var(--accent-color);
+            font-size: 5rem;
+            line-height: 1;
+        }
+
+        .game-start-countdown h1 {
+            margin: 18px 0 8px;
+            font-size: 1.8rem;
+        }
+
+        .game-start-countdown p {
+            margin: 0;
+            color: var(--text-dim);
+        }
+
+        @keyframes startPulse {
+            from { transform: scale(0.98); }
+            to { transform: scale(1.02); }
+        }
+
         .settings-overlay {
             position: fixed;
             inset: 0;
@@ -566,6 +608,14 @@
             </footer>
         </main>
 
+        <div v-if="gameStartCountdown !== null" class="game-start-overlay" role="alert" aria-live="assertive">
+            <div class="game-start-countdown">
+                <strong>{{ gameStartCountdown }}</strong>
+                <h1>游戏开始！</h1>
+                <p>你的身份：{{ roleTags.join('、') || '身份加载中...' }}</p>
+            </div>
+        </div>
+
         <div v-if="settingsOpen" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" @click.self="closeSettings">
             <section class="settings-page">
                 <h2 id="settings-title">游戏设置</h2>
@@ -618,10 +668,12 @@
                 const chatFlow = Vue.ref(null);
                 const pendingTargetId = Vue.ref(null);
                 const settingsOpen = Vue.ref(false);
+                const gameStartCountdown = Vue.ref(null);
                 const savedTheme = localStorage.getItem('game-theme');
                 const theme = Vue.ref(savedTheme === 'classic' ? 'classic' : 'minimal');
                 let socket = null;
                 let timerInterval = null;
+                let startCountdownInterval = null;
 
                 function applyTheme() {
                     document.body.dataset.theme = theme.value;
@@ -643,7 +695,7 @@
                         const response = await fetch('/game-status');
                         const status = await response.json();
                         if (!status.ready) {
-                            configurationMessage.value = '游戏配置尚未完成，管理员正在设置角色，请稍后重试。';
+                            configurationMessage.value = '管理员尚未开放登录，请稍后重试。';
                         } else {
                             configurationMessage.value = '';
                         }
@@ -717,7 +769,21 @@
                         stage.value = data.stage;
                         speaker.value = data.speaker;
                         startTimer(data.duration);
+                    } else if (data.type === 'game_start') {
+                        startGameCountdown(data.duration || 10);
                     }
+                }
+
+                function startGameCountdown(seconds) {
+                    clearInterval(startCountdownInterval);
+                    gameStartCountdown.value = seconds;
+                    startCountdownInterval = setInterval(() => {
+                        gameStartCountdown.value -= 1;
+                        if (gameStartCountdown.value <= 0) {
+                            clearInterval(startCountdownInterval);
+                            gameStartCountdown.value = null;
+                        }
+                    }, 1000);
                 }
 
                 function startTimer(seconds) {
@@ -776,7 +842,7 @@
                 return {
                     loginId, loginToken, connecting, connected, connectionError, configurationMessage, myId, players,
                     messages, turn, stage, stageLabel, roleTags, timeLeft, timerOffset, draft,
-                    chatFlow, pendingTargetId, settingsOpen, theme, canSpeak, showJoin, showDetonate, showEndSpeech,
+                    chatFlow, pendingTargetId, settingsOpen, gameStartCountdown, theme, canSpeak, showJoin, showDetonate, showEndSpeech,
                     connect, selectPlayer, sendVote, sendMessage, triggerJoin, triggerDetonate,
                     endSpeech, isSystemMessage, applyTheme, openSettings, closeSettings
                 };

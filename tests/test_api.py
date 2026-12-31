@@ -13,6 +13,9 @@ class ApiTests(unittest.TestCase):
         main.game_start_event = asyncio.Event()
         main.game_started = False
         main.game_config_complete = True
+        main.identities_visible = True
+        main.role_assignment_mode = "manual"
+        main.role_counts = {"Wolf": 1, "WolfKing": 1, "Seer": 1, "Guard": 1, "Villager": 2}
         main.admin_token = "test-admin-token"
 
     def test_game_page_is_served(self):
@@ -32,6 +35,111 @@ class ApiTests(unittest.TestCase):
         self.assertIn("管理员控制台", root_response.text)
         self.assertIn("管理员控制台", slash_response.text)
 
+    def test_admin_can_hide_all_player_identities(self):
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/admin/identity-visibility",
+                headers={"X-Admin-Token": main.admin_token},
+                json={"visible": False},
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertFalse(status.json()["identities_visible"])
+        self.assertEqual("未知", status.json()["players"][0]["identity"])
+        self.assertEqual([], status.json()["players"][0]["tags"])
+
+    def test_random_role_assignment_hides_configuration_but_respects_identity_visibility(self):
+        role_names = ["Villager"] * len(main.players)
+        with TestClient(main.app) as client:
+            configured = client.post(
+                "/admin/roles",
+                headers={"X-Admin-Token": main.admin_token},
+                json={
+                    "roles": role_names,
+                    "assignment": "random",
+                    "role_counts": main.role_counts,
+                },
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(200, configured.status_code)
+        self.assertEqual("random", status.json()["role_assignment_mode"])
+        self.assertTrue(status.json()["role_config_hidden"])
+        self.assertNotEqual("未知", status.json()["players"][0]["identity"])
+
+    def test_manual_role_assignment_reveals_roles_when_identity_visibility_is_on(self):
+        role_names = ["Wolf"] * len(main.players)
+        with TestClient(main.app) as client:
+            configured = client.post(
+                "/admin/roles",
+                headers={"X-Admin-Token": main.admin_token},
+                json={"roles": role_names, "assignment": "manual", "role_counts": {
+                    "Wolf": len(main.players),
+                    "WolfKing": 0,
+                    "Seer": 0,
+                    "Guard": 0,
+                    "Villager": 0,
+                }},
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(200, configured.status_code)
+        self.assertEqual("manual", status.json()["role_assignment_mode"])
+        self.assertFalse(status.json()["role_config_hidden"])
+        self.assertEqual("Wolf", status.json()["players"][0]["identity"])
+
+    def test_random_role_assignment_does_not_require_hidden_role_selects(self):
+        role_counts = {
+            "Wolf": 1,
+            "WolfKing": 1,
+            "Seer": 1,
+            "Guard": 1,
+            "Villager": len(main.players) - 4,
+        }
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/admin/roles",
+                headers={"X-Admin-Token": main.admin_token},
+                json={"roles": [], "assignment": "random", "role_counts": role_counts},
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(main.game_config_complete)
+
+    def test_hidden_identity_saving_defaults_to_random_assignment(self):
+        main.identities_visible = False
+        role_counts = {
+            "Wolf": 1,
+            "WolfKing": 1,
+            "Seer": 1,
+            "Guard": 1,
+            "Villager": len(main.players) - 4,
+        }
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/admin/roles",
+                headers={"X-Admin-Token": main.admin_token},
+                json={"roles": [], "assignment": "manual", "role_counts": role_counts},
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("random", status.json()["role_assignment_mode"])
+        self.assertTrue(status.json()["role_config_hidden"])
+
     def test_admin_password_setup_requires_at_least_six_characters(self):
         with patch.object(main, "admin_password_hash", None), \
              patch.object(main, "admin_password_salt", None), \
@@ -47,7 +155,8 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(valid.json()["token"])
 
     def test_start_endpoint_reports_started(self):
-        with patch.object(main, "game_main", new_callable=AsyncMock) as game_main:
+        with patch.object(main, "game_main", new_callable=AsyncMock) as game_main, \
+             patch.object(main.asyncio, "sleep", new_callable=AsyncMock):
             with TestClient(main.app) as client:
                 response = client.post("/start", headers={"X-Admin-Token": main.admin_token})
 
