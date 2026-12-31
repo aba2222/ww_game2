@@ -126,8 +126,9 @@ class AIPlayer:
 {self.get_special_prompt()}
 我的ID:
 {self.player_id}
-我的初始身份:
+我的当前身份标签:
 {json.dumps(self.tag, ensure_ascii=False)}
+身份标签会随服务器 sync 实时更新，以收到的最新标签为准。
 当前游戏记忆:
 {json.dumps(self.game_memory, ensure_ascii=False)}
 当前游戏状态：

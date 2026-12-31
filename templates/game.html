@@ -387,6 +387,19 @@
 
     <script>
         let ws, myId, timerInterval, timeLeft = 0, totalTime = 0;
+        const TAG_LABELS = {
+            WEREWOLF: '狼人',
+            VILLAGER: '村民',
+            SEER: '预言家',
+            ALIVE: '存活',
+            GOODPERSON: '好人阵营',
+            WITCH: '女巫',
+            GOD: '神职',
+            HUNTER: '猎人',
+            GUARD: '守卫',
+            WOLFKING: '狼王'
+        };
+        const translateTags = tags => tags.map(tag => TAG_LABELS[tag] || tag);
         /*const sounds = {
             night_fall: new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3'),
             day_break: new Audio('https://assets.mixkit.co/active_storage/sfx/2571/2568-preview.mp3'),
@@ -415,7 +428,7 @@
                 renderPlayers(data.players);
                 if(data.history) data.history.forEach(m => append(m));
                 if(data.player_id === myId && data.players[myId].tags) {
-                    document.getElementById('my-role').innerHTML = `我的身份标签: <span style="color:white">${data.players[myId].tags.join(', ')}</span>`;
+                    document.getElementById('my-role').innerHTML = `我的身份标签: <span style="color:white">${translateTags(data.players[myId].tags).join('、')}</span>`;
                 }
             } else if (data.type === 'chat') {
                 append(data);

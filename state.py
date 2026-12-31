@@ -152,10 +152,23 @@ class GameState:
     def kill(self, id):
         if 0 <= id < self.pl_count:
             self.__players[id].die()
+            self._schedule_tag_update(id)
     
     def revive(self, id):
         if 0 <= id < self.pl_count:
             self.__players[id].revive()
+            self._schedule_tag_update(id)
+
+    def _schedule_tag_update(self, id):
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(self._push_tag_update(id))
+
+    async def _push_tag_update(self, id):
+        snapshot = self.get_snapshot(id)
+        await manager.send_personal_message(json.dumps(snapshot, ensure_ascii=False), id)
 
     def reset_votes(self):
         self.vote = [-1] * self.pl_count

@@ -89,6 +89,20 @@ class WinRuleTests(unittest.TestCase):
 
 
 class MessageAndSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_tag_change_pushes_personal_sync_snapshot(self):
+        state = GameState(make_players(
+            [Tag.VILLAGER, Tag.ALIVE],
+            [Tag.VILLAGER, Tag.ALIVE],
+        ))
+
+        with patch("state.manager.send_personal_message", new_callable=AsyncMock) as send:
+            state.kill(0)
+            await asyncio.sleep(0)
+
+        send.assert_awaited_once()
+        message = json.loads(send.await_args.args[0])
+        self.assertEqual("sync", message["type"])
+        self.assertEqual(["VILLAGER"], message["players"][0]["tags"])
     async def test_sheriff_speech_accepts_end_speech(self):
         state = GameState(make_players(
             [Tag.VILLAGER, Tag.ALIVE],
