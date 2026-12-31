@@ -332,6 +332,7 @@
         <div id="login-shield" v-if="!connected">
             <div class="login-box">
                 <h1 style="color: var(--accent-color); margin-bottom: 30px;">狼人杀(代码不保熟)</h1>
+                <p v-if="configurationMessage" style="color: #ff8991; margin: -10px 0 20px;">{{ configurationMessage }}</p>
                 <input v-model.number="loginId" type="number" min="0" placeholder="编号 (ID)" @keyup.enter="connect">
                 <input v-model="loginToken" type="password" placeholder="通行证 (Token)" @keyup.enter="connect">
                 <p v-if="connectionError" style="color: var(--wolf-color);">{{ connectionError }}</p>
@@ -426,6 +427,7 @@
                 const connecting = Vue.ref(false);
                 const connected = Vue.ref(false);
                 const connectionError = Vue.ref('');
+                const configurationMessage = Vue.ref('');
                 const myId = Vue.ref(null);
                 const players = Vue.ref([]);
                 const messages = Vue.ref([]);
@@ -441,6 +443,24 @@
                 let socket = null;
                 let timerInterval = null;
 
+                async function checkGameStatus() {
+                    try {
+                        const response = await fetch('/game-status');
+                        const status = await response.json();
+                        if (!status.ready) {
+                            configurationMessage.value = '游戏配置尚未完成，管理员正在设置角色，请稍后重试。';
+                        } else {
+                            configurationMessage.value = '';
+                        }
+                        return status.ready;
+                    } catch (_) {
+                        configurationMessage.value = '无法获取游戏状态，请稍后重试。';
+                        return false;
+                    }
+                }
+
+                checkGameStatus();
+
                 const TAG_LABELS = {
                     WEREWOLF: '狼人', VILLAGER: '村民', SEER: '预言家', ALIVE: '存活',
                     GOODPERSON: '好人阵营', WITCH: '女巫', GOD: '神职', HUNTER: '猎人',
@@ -454,9 +474,13 @@
                 const showDetonate = computed(() => ['DayStage', 'SheriffElectionStage'].includes(stage.value));
                 const showEndSpeech = computed(() => SPEECH_STAGES.includes(stage.value) && speaker.value === myId.value);
 
-                function connect() {
+                async function connect() {
                     if (loginId.value === null || loginId.value === '' || !loginToken.value) {
                         connectionError.value = '请输入编号和通行证';
+                        return;
+                    }
+                    if (!await checkGameStatus()) {
+                        connectionError.value = configurationMessage.value;
                         return;
                     }
                     connecting.value = true;
@@ -555,7 +579,7 @@
                 }
 
                 return {
-                    loginId, loginToken, connecting, connected, connectionError, myId, players,
+                    loginId, loginToken, connecting, connected, connectionError, configurationMessage, myId, players,
                     messages, turn, stage, stageLabel, roleTags, timeLeft, timerOffset, draft,
                     chatFlow, pendingTargetId, canSpeak, showJoin, showDetonate, showEndSpeech,
                     connect, selectPlayer, sendVote, sendMessage, triggerJoin, triggerDetonate,

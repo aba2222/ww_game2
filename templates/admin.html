@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>狼人杀管理员控制台</title>
+    <style>
+        :root {
+            --bg: #121212;
+            --panel: #1d1d1f;
+            --panel-soft: #28282b;
+            --line: #3a3a3d;
+            --text: #f4f1ee;
+            --muted: #aaa6a2;
+            --red: #e34d59;
+            --red-dark: #8f2d35;
+            --green: #53b985;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+        }
+        button, input, select { font: inherit; }
+        button {
+            border: 0;
+            border-radius: 12px;
+            padding: 11px 16px;
+            cursor: pointer;
+            background: var(--red);
+            color: white;
+            font-weight: 700;
+        }
+        button:hover { background: #f05c67; }
+        button:disabled { cursor: not-allowed; opacity: .45; }
+        input, select {
+            width: 100%;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 11px 12px;
+            background: #111;
+            color: var(--text);
+            outline: none;
+        }
+        input:focus, select:focus { border-color: var(--red); }
+        .app { max-width: 1180px; margin: 0 auto; padding: 28px; }
+        .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 22px;
+        }
+        .top h1 { margin: 0; font-size: 1.55rem; }
+        .top p { margin: 6px 0 0; color: var(--muted); }
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 8px 12px;
+            color: var(--muted);
+            background: var(--panel);
+        }
+        .badge.on { color: #9eddb8; border-color: #356747; }
+        .grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px; }
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            padding: 20px;
+        }
+        .panel h2 { margin: 0 0 16px; font-size: 1.05rem; }
+        .auth {
+            max-width: 440px;
+            margin: 12vh auto;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            padding: 28px;
+        }
+        .auth h1 { margin-top: 0; }
+        .auth p { color: var(--muted); }
+        .field { margin-bottom: 13px; }
+        .field label { display: block; margin-bottom: 7px; color: var(--muted); font-size: .88rem; }
+        .error { min-height: 20px; color: #ff8991; margin: 10px 0; }
+        .roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .role-row {
+            display: grid;
+            grid-template-columns: 58px 1fr;
+            gap: 10px;
+            align-items: center;
+            padding: 10px;
+            background: var(--panel-soft);
+            border-radius: 12px;
+        }
+        .player-id { color: var(--muted); font-size: .86rem; }
+        .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+        .secondary { background: #343437; }
+        .players { display: grid; gap: 9px; }
+        .player {
+            display: grid;
+            grid-template-columns: 42px 1fr auto;
+            gap: 10px;
+            align-items: center;
+            padding: 11px;
+            background: var(--panel-soft);
+            border-radius: 12px;
+        }
+        .avatar {
+            width: 42px;
+            height: 42px;
+            display: grid;
+            place-items: center;
+            border-radius: 11px;
+            background: #121212;
+            color: var(--red);
+            font-weight: 800;
+        }
+        .player strong { display: block; }
+        .player small { color: var(--muted); }
+        .status { color: var(--muted); font-size: .82rem; }
+        .status.alive { color: #78c99c; }
+        .messages { max-height: 430px; overflow: auto; display: grid; gap: 9px; margin-bottom: 14px; }
+        .message {
+            padding: 11px 13px;
+            border-radius: 12px;
+            background: var(--panel-soft);
+        }
+        .message.admin { border-left: 3px solid var(--red); }
+        .message small { color: var(--muted); display: block; margin-bottom: 5px; }
+        .compose { display: grid; gap: 10px; }
+        .compose-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+        .hidden { display: none !important; }
+        @media (max-width: 800px) {
+            .grid { grid-template-columns: 1fr; }
+            .top { align-items: flex-start; }
+        }
+    </style>
+</head>
+<body>
+    <section id="auth" class="auth">
+        <h1>管理员控制台</h1>
+        <p id="auth-description">首次启动游戏时，请设置管理员密码。</p>
+        <div class="field">
+            <label for="password">管理员密码</label>
+            <input id="password" type="password" autocomplete="current-password" placeholder="至少 6 位">
+        </div>
+        <div id="auth-error" class="error"></div>
+        <button id="auth-submit" style="width:100%">设置密码并进入</button>
+    </section>
+
+    <main id="console" class="app hidden">
+        <header class="top">
+            <div>
+                <h1>游戏管理员控制台</h1>
+                <p>角色配置、实时消息与玩家状态监控</p>
+            </div>
+            <span id="game-badge" class="badge">未启动</span>
+        </header>
+
+        <div class="grid">
+            <section class="panel">
+                <h2>角色配置</h2>
+                <div id="role-list" class="roles"></div>
+                <div class="actions">
+                    <button id="save-roles">保存角色配置</button>
+                    <button id="start-game" class="secondary">启动游戏</button>
+                </div>
+                <div id="config-error" class="error"></div>
+            </section>
+
+            <section class="panel">
+                <h2>玩家状态</h2>
+                <div id="players" class="players"></div>
+            </section>
+
+            <section class="panel" style="grid-column: 1 / -1">
+                <h2>消息监控与发送</h2>
+                <div id="messages" class="messages"></div>
+                <div class="compose">
+                    <div class="compose-row">
+                        <input id="broadcast-text" placeholder="向所有玩家广播消息">
+                        <button id="broadcast">广播</button>
+                    </div>
+                    <div class="compose-row">
+                        <select id="private-target"></select>
+                        <button id="private-send" class="secondary">发送私信</button>
+                    </div>
+                    <input id="private-text" placeholder="私信内容">
+                </div>
+                <div id="message-error" class="error"></div>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        const roles = ['Wolf', 'WolfKing', 'Seer', 'Guard', 'Villager'];
+        const roleLabels = { Wolf: '狼人', WolfKing: '狼王', Seer: '预言家', Guard: '守卫', Villager: '村民' };
+        let token = sessionStorage.getItem('adminToken');
+        let passwordConfigured = false;
+
+        const auth = document.getElementById('auth');
+        const consoleEl = document.getElementById('console');
+        const authError = document.getElementById('auth-error');
+        const configError = document.getElementById('config-error');
+        const messageError = document.getElementById('message-error');
+
+        async function api(path, options = {}) {
+            const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+            if (token) headers['X-Admin-Token'] = token;
+            const response = await fetch(path, { ...options, headers });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.detail || '请求失败');
+            return data;
+        }
+
+        async function status() {
+            const data = await api('/admin/status');
+            render(data);
+        }
+
+        function render(data) {
+            const badge = document.getElementById('game-badge');
+            badge.textContent = data.game_started ? '游戏进行中' : (data.config_complete ? '配置完成，等待启动' : '等待角色配置');
+            badge.classList.toggle('on', data.game_started);
+            document.getElementById('save-roles').disabled = data.game_started;
+            document.getElementById('start-game').disabled = data.game_started || !data.config_complete;
+            document.getElementById('broadcast-text').disabled = !data.game_started;
+            document.getElementById('broadcast').disabled = !data.game_started;
+            document.getElementById('private-text').disabled = !data.game_started;
+            document.getElementById('private-target').disabled = !data.game_started;
+            document.getElementById('private-send').disabled = !data.game_started;
+            renderPlayers(data.players);
+            renderMessages(data.history);
+            renderRoles(data.players);
+        }
+
+        function renderPlayers(players) {
+            const container = document.getElementById('players');
+            container.innerHTML = players.map(player => `
+                <div class="player">
+                    <div class="avatar">${player.id}</div>
+                    <div>
+                        <strong>${roleLabels[player.identity] || player.identity}</strong>
+                        <small>${player.tags.join(' / ') || '未配置身份'}</small>
+                    </div>
+                    <span class="status ${player.alive ? 'alive' : ''}">
+                        ${player.alive ? '存活' : '已死亡'} · ${player.connected ? '在线' : '离线'}
+                    </span>
+                </div>
+            `).join('');
+            const target = document.getElementById('private-target');
+            target.innerHTML = players.map(player => `<option value="${player.id}">玩家 ${player.id}（${roleLabels[player.identity] || player.identity}）</option>`).join('');
+        }
+
+        function renderMessages(history) {
+            const container = document.getElementById('messages');
+            container.innerHTML = history.map(item => `
+                <div class="message ${item.player === '管理员' ? 'admin' : ''}">
+                    <small>${item.player === '管理员' ? '管理员' : `玩家 ${item.player}`} · ${item.scope || 'public'}</small>
+                    ${escapeHtml(item.msg || '')}
+                </div>
+            `).join('');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function renderRoles(players) {
+            const container = document.getElementById('role-list');
+            if (container.children.length) return;
+            container.innerHTML = players.map(player => `
+                <div class="role-row">
+                    <span class="player-id">玩家 ${player.id}</span>
+                    <select data-player="${player.id}">
+                        ${roles.map(role => `<option value="${role}" ${role === player.identity ? 'selected' : ''}>${roleLabels[role]}</option>`).join('')}
+                    </select>
+                </div>
+            `).join('');
+        }
+
+        function escapeHtml(value) {
+            const div = document.createElement('div');
+            div.textContent = value;
+            return div.innerHTML;
+        }
+
+        async function authenticate() {
+            const password = document.getElementById('password').value;
+            authError.textContent = '';
+            try {
+                const data = passwordConfigured
+                    ? await api('/admin/login', { method: 'POST', body: JSON.stringify({ password }) })
+                    : await api('/admin/password', { method: 'POST', body: JSON.stringify({ password }) });
+                token = data.token;
+                sessionStorage.setItem('adminToken', token);
+                auth.classList.add('hidden');
+                consoleEl.classList.remove('hidden');
+                await status();
+            } catch (error) {
+                authError.textContent = error.message;
+            }
+        }
+
+        document.getElementById('auth-submit').addEventListener('click', authenticate);
+        document.getElementById('password').addEventListener('keydown', event => {
+            if (event.key === 'Enter') authenticate();
+        });
+
+        document.getElementById('save-roles').addEventListener('click', async () => {
+            configError.textContent = '';
+            const roleNames = [...document.querySelectorAll('[data-player]')].map(select => select.value);
+            try {
+                await api('/admin/roles', { method: 'POST', body: JSON.stringify({ roles: roleNames }) });
+                await status();
+            } catch (error) {
+                configError.textContent = error.message;
+            }
+        });
+
+        document.getElementById('start-game').addEventListener('click', async () => {
+            configError.textContent = '';
+            try {
+                await api('/admin/start', { method: 'POST', body: '{}' });
+                await status();
+            } catch (error) {
+                configError.textContent = error.message;
+            }
+        });
+
+        document.getElementById('broadcast').addEventListener('click', async () => {
+            messageError.textContent = '';
+            const input = document.getElementById('broadcast-text');
+            try {
+                await api('/admin/broadcast', { method: 'POST', body: JSON.stringify({ message: input.value }) });
+                input.value = '';
+                await status();
+            } catch (error) {
+                messageError.textContent = error.message;
+            }
+        });
+
+        document.getElementById('private-send').addEventListener('click', async () => {
+            messageError.textContent = '';
+            const input = document.getElementById('private-text');
+            const target = document.getElementById('private-target');
+            try {
+                await api('/admin/private', {
+                    method: 'POST',
+                    body: JSON.stringify({ player_id: Number(target.value), message: input.value })
+                });
+                input.value = '';
+                await status();
+            } catch (error) {
+                messageError.textContent = error.message;
+            }
+        });
+
+        async function bootstrap() {
+            const response = await fetch('/admin/bootstrap');
+            const publicStatus = await response.json();
+            passwordConfigured = publicStatus.password_configured;
+            document.getElementById('auth-description').textContent = passwordConfigured
+                ? '请输入管理员密码进入控制台。'
+                : '首次启动游戏时，请设置管理员密码。';
+            document.getElementById('auth-submit').textContent = passwordConfigured ? '进入控制台' : '设置密码并进入';
+            if (token) {
+                try {
+                    await status();
+                    auth.classList.add('hidden');
+                    consoleEl.classList.remove('hidden');
+                } catch (_) {
+                    sessionStorage.removeItem('adminToken');
+                    token = null;
+                }
+            }
+        }
+
+        bootstrap();
+        setInterval(() => {
+            if (token && !consoleEl.classList.contains('hidden')) status().catch(() => {});
+        }, 2000);
+    </script>
+</body>
+</html>

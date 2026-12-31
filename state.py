@@ -16,6 +16,7 @@ class GameState:
         self.current_stage = None
         self.last_night_killed = []
         self.message_history = []
+        self.admin_message_history = []
         self.witch_save_used = False
         self.witch_kill_used = False
         self.night_actions = {
@@ -264,6 +265,11 @@ class GameState:
         logging.info(f"{player_id}: {msg['msg']}")
         msg["player"] = player_id
         formatted_msg = json.dumps(msg)
+        self.admin_message_history.append({
+            **msg,
+            "scope": "public",
+            "at": asyncio.get_running_loop().time(),
+        })
 
         if stage_name(self.current_stage) == StageName.WEREWOLF.value:
             wolf_team_ids = [
@@ -278,6 +284,8 @@ class GameState:
                 manager.send_personal_message(formatted_msg, target_id)
                 for target_id in wolf_team_ids
             ))
+            self.admin_message_history[-1]["scope"] = "wolf_team"
+            self.admin_message_history[-1]["recipients"] = wolf_team_ids
             return
 
         self.message_history.append(msg)

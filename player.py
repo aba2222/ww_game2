@@ -46,6 +46,13 @@ class Player:
         self.__identity = identity
         self.__tags = tags
         self.token = token
+
+    def set_role(self, identity, tags):
+        self.__identity = identity
+        self.__tags = list(tags)
+
+    def get_identity(self):
+        return self.__identity
     
     def die(self):
         if Tag.ALIVE in self.__tags:
