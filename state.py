@@ -4,6 +4,7 @@ import logging
 
 from constants import Tag
 from player import manager
+from protocol import MessageType, ProtocolPermissions, StageName, stage_name
 
 class GameState:
     def __init__(self, players):
@@ -33,6 +34,23 @@ class GameState:
         self.candidates = [] # 警长竞选候选人名单
         self.active_voters = [] # 当前环节需要投票的人员名单
         self.win_rule = 1 # 获胜规则，0为屠边，1为屠城
+
+        self._current_stage = None
+
+    @property
+    def current_stage(self):
+        return self._current_stage
+
+    @current_stage.setter
+    def current_stage(self, stage):
+        if isinstance(stage, StageName):
+            self._current_stage = stage
+            return
+        name = stage_name(stage)
+        try:
+            self._current_stage = StageName(name)
+        except ValueError:
+            self._current_stage = stage
 
     def set_sheriff(self, player_id):
         """设置警长"""
@@ -106,7 +124,7 @@ class GameState:
         return {
             "type": "sync",
             "player_id": player_id,
-            "current_stage": self.current_stage.__name__ if self.current_stage else "Waiting",
+            "current_stage": stage_name(self.current_stage),
             "turn": self.__turn,
             "players": players_info,
             "history": self.message_history[-10:],
@@ -208,66 +226,62 @@ class GameState:
         player_tags = self.get_player_tags(player_id)
         
         if Tag.ALIVE not in player_tags:
-            # 检查是否有权限执行当前操作
-            stage_name = self.current_stage.__name__ if self.current_stage else ""
-            is_shooting_stage = stage_name in ["HunterStage", "WolfKingStage"]
-            if player_id not in self.players_with_testament and player_id != self.current_speaker and player_id not in self.active_voters and not is_shooting_stage:
+            if not ProtocolPermissions.can_send_while_dead(self, player_id):
                 logging.info(f"Dead player {player_id} attempted to send a message without permission")
                 return
 
-        if msg["type"] == "chat":
-            if not isinstance(msg.get("msg"), str):
-                logging.warning(f"Invalid chat message from player {player_id}")
-                return
-            stage_name = self.current_stage.__name__ if self.current_stage else ""
-            if stage_name in ["DiscussionStage", "SheriffSpeechStage", "TestamentStage"]:
-                if player_id != self.current_speaker:
-                    logging.info(f"Player {player_id} attempted to speak out of turn")
-                    return
+        message_type = msg["type"]
+        if message_type == MessageType.CHAT:
+            await self._handle_chat(player_id, msg)
+        elif message_type == MessageType.END_SPEECH:
+            self._handle_end_speech(player_id)
+        elif message_type == MessageType.VOTE:
+            await self._handle_vote(player_id, msg, player_tags)
+        elif message_type == MessageType.DETONATE:
+            await self._handle_detonate(player_id, player_tags)
 
-            logging.info(f"{player_id}: {msg['msg']}")
-            msg["player"] = player_id
-            formatted_msg = json.dumps(msg)
+    async def _handle_chat(self, player_id, msg):
+        if not isinstance(msg.get("msg"), str):
+            logging.warning(f"Invalid chat message from player {player_id}")
+            return
+        if not ProtocolPermissions.can_chat(self, player_id):
+            logging.info(f"Player {player_id} attempted to speak out of turn")
+            return
 
-            if self.current_stage and self.current_stage.__name__ == "WereWolfStage":
-                wolf_team_ids = [
-                    target_id for target_id in range(self.pl_count)
-                    if Tag.ALIVE in self.get_player_tags(target_id)
-                    and (
-                        Tag.WEREWOLF in self.get_player_tags(target_id)
-                        or Tag.WOLFKING in self.get_player_tags(target_id)
-                    )
-                ]
-                await asyncio.gather(*(
-                    manager.send_personal_message(formatted_msg, target_id)
-                    for target_id in wolf_team_ids
-                ))
-                return
+        logging.info(f"{player_id}: {msg['msg']}")
+        msg["player"] = player_id
+        formatted_msg = json.dumps(msg)
 
-            self.message_history.append(msg)
-            await manager.broadcast(formatted_msg)
+        if stage_name(self.current_stage) == StageName.WEREWOLF.value:
+            wolf_team_ids = [
+                target_id for target_id in range(self.pl_count)
+                if Tag.ALIVE in self.get_player_tags(target_id)
+                and (
+                    Tag.WEREWOLF in self.get_player_tags(target_id)
+                    or Tag.WOLFKING in self.get_player_tags(target_id)
+                )
+            ]
+            await asyncio.gather(*(
+                manager.send_personal_message(formatted_msg, target_id)
+                for target_id in wolf_team_ids
+            ))
+            return
 
-        elif msg["type"] == "end_speech":
-            if (
-                self.current_stage
-                and self.current_stage.__name__ in [
-                    "DiscussionStage",
-                    "SheriffSpeechStage",
-                    "TestamentStage",
-                ]
-                and player_id == self.current_speaker
-            ):
-                self.speech_ended = True
+        self.message_history.append(msg)
+        await manager.broadcast(formatted_msg)
 
-        elif msg["type"] == "vote":
-            if self.current_stage is None:
-                return
-            
-            target = msg.get("target", -1)
-            stage_name = self.current_stage.__name__
+    def _handle_end_speech(self, player_id):
+        if ProtocolPermissions.can_end_speech(self, player_id):
+            self.speech_ended = True
 
-            # 特殊指令：上警报名 (-99)
-            if target == -99 and stage_name == "SheriffElectionStage":
+    async def _handle_vote(self, player_id, msg, player_tags):
+        if self.current_stage is None:
+            return
+
+        target = msg.get("target", -1)
+        current_stage = stage_name(self.current_stage)
+
+        if target == -99 and current_stage == StageName.SHERIFF_ELECTION.value:
                 if Tag.ALIVE not in player_tags:
                     logging.info(f"Dead player {player_id} attempted to register for sheriff election")
                     return
@@ -276,44 +290,42 @@ class GameState:
                     await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"玩家 {player_id} 已报名竞选警长。"}))
                 return
 
-            # 特殊指令：退水 (-2)
-            if target == -2 and stage_name in ["SheriffElectionStage", "SheriffSpeechStage"]:
-                if player_id == self.current_speaker and player_id in self.candidates:
-                    self.candidates.remove(player_id)
-                    await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"玩家 {player_id} 宣布退水，退出竞选。"}))
-                return
+        if target == -2 and current_stage in {
+            StageName.SHERIFF_ELECTION.value,
+            StageName.SHERIFF_SPEECH.value,
+        }:
+            if player_id == self.current_speaker and player_id in self.candidates:
+                self.candidates.remove(player_id)
+                await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"玩家 {player_id} 宣布退水，退出竞选。"}))
+            return
 
-            # 普通投票逻辑（包含弃权 -2）
-            if self.vote[player_id] != -1:
-                logging.info(f"{player_id} attempted to vote again")
-                return
+        if self.vote[player_id] != -1:
+            logging.info(f"{player_id} attempted to vote again")
+            return
 
-            # 普通投票必须属于当前阶段的投票者，避免跨阶段串票。
-            if player_id not in self.active_voters:
-                logging.info(f"Player {player_id} attempted to vote without proper tags/permission")
-                return
+        if player_id not in self.active_voters:
+            logging.info(f"Player {player_id} attempted to vote without proper tags/permission")
+            return
 
-            if not isinstance(target, int) or isinstance(target, bool):
-                logging.info(f"Player {player_id} selected non-integer target {target}")
-                return
-            if target != -2 and (target < 0 or target >= self.pl_count):
-                logging.info(f"Player {player_id} selected invalid target {target}")
-                return
-            if target != -2 and Tag.ALIVE not in self.get_player_tags(target):
-                logging.info(f"Player {player_id} selected dead target {target}")
-                return
+        if not isinstance(target, int) or isinstance(target, bool):
+            logging.info(f"Player {player_id} selected non-integer target {target}")
+            return
+        if target != -2 and (target < 0 or target >= self.pl_count):
+            logging.info(f"Player {player_id} selected invalid target {target}")
+            return
+        if target != -2 and Tag.ALIVE not in self.get_player_tags(target):
+            logging.info(f"Player {player_id} selected dead target {target}")
+            return
 
-            logging.info(f"{player_id} voted {target}")
-            self.vote[player_id] = target
-            self.voted_player += 1
+        logging.info(f"{player_id} voted {target}")
+        self.vote[player_id] = target
+        self.voted_player += 1
 
-        elif msg["type"] == "detonate":
-            # 狼人自爆逻辑 (仅限活着且属于狼人阵营的玩家)
-            if (Tag.WEREWOLF in player_tags or Tag.WOLFKING in player_tags) and Tag.ALIVE in player_tags:
-                if self.current_stage and self.current_stage.__name__ in ["DayStage", "DiscussionStage", "SheriffElectionStage", "SheriffSpeechStage"]:
-                    self.detonated_wolf = player_id
-                    await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"【！！！】玩家 {player_id} 翻牌自爆！当前阶段立即终止。"}))
-                    self.kill(player_id)
+    async def _handle_detonate(self, player_id, player_tags):
+        if ProtocolPermissions.can_detonate(self, player_id, player_tags):
+            self.detonated_wolf = player_id
+            await manager.broadcast(json.dumps({"type": "chat", "player": "System", "msg": f"【！！！】玩家 {player_id} 翻牌自爆！当前阶段立即终止。"}))
+            self.kill(player_id)
 
     async def send_message(self, text, tags):
         tasks = []
