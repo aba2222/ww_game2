@@ -32,7 +32,7 @@ class GameState:
         self.detonated_wolf = -1 # 记录当前自爆的狼人ID，-1表示无自爆
         self.candidates = [] # 警长竞选候选人名单
         self.active_voters = [] # 当前环节需要投票的人员名单
-        self.win_rule = 0 # 获胜规则，0为屠边，1为屠城
+        self.win_rule = 1 # 获胜规则，0为屠边，1为屠城
 
     def set_sheriff(self, player_id):
         """设置警长"""
@@ -157,9 +157,9 @@ class GameState:
 
     def check(self):
         """检查胜负条件。返回 0 继续，1 好人胜，2 狼人胜 (采用屠边规则)"""
-        wolves_alive = False
-        gods_alive = False
-        villagers_alive = False
+        wolves_alive : int = 0
+        gods_alive : int = 0
+        villagers_alive : int = 0
 
         for i in range(self.pl_count):
             tags = self.get_player_tags(i)
@@ -167,28 +167,29 @@ class GameState:
                 continue
             
             if Tag.WEREWOLF in tags or Tag.WOLFKING in tags:
-                wolves_alive = True
+                wolves_alive += 1
             elif Tag.GOD in tags:
-                gods_alive = True
+                gods_alive += 1
             elif Tag.VILLAGER in tags:
-                villagers_alive = True
+                villagers_alive += 1
         
         # 1. 如果狼人全灭，好人获胜
-        if not wolves_alive:
+        if wolves_alive == 0:
             logging.info("Good people won the game! All wolves eliminated.")
             return 1
             
         # 2. 如果神职全灭 或 平民全灭，狼人获胜 (屠边规则)
         if self.win_rule == 0:
-            if not gods_alive:
+            if gods_alive == 0:
                 logging.info("Werewolves won the game! All gods eliminated.")
                 return 2
-            if not villagers_alive:
+            if villagers_alive == 0:
                 logging.info("Werewolves won the game! All villagers eliminated.")
                 return 2
         # 屠城规则：狼人数量>=好人数量，则狼人获胜
         else:
-            if wolves_alive >= gods_alive + villagers_alive():
+            # FIXME!!! It's bool!!!
+            if wolves_alive >= gods_alive + villagers_alive:
                 return 2    
 
         return 0
