@@ -15,7 +15,7 @@ class ApiTests(unittest.TestCase):
         main.game_config_complete = True
         main.identities_visible = True
         main.role_assignment_mode = "manual"
-        main.role_counts = {"Wolf": 1, "WolfKing": 1, "Seer": 1, "Guard": 1, "Villager": 2}
+        main.role_counts = {"Wolf": 1, "WolfKing": 1, "Witch": 1, "Seer": 1, "Guard": 1, "Villager": 1}
         main.admin_token = "test-admin-token"
 
     def test_game_page_is_served(self):
@@ -98,6 +98,36 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(status.json()["role_config_hidden"])
         self.assertEqual("Wolf", status.json()["players"][0]["identity"])
 
+    def test_witch_role_can_be_assigned(self):
+        role_names = ["Witch", "Wolf", "WolfKing", "Seer", "Guard", "Villager"]
+        role_counts = {
+            "Wolf": 1,
+            "WolfKing": 1,
+            "Witch": 1,
+            "Seer": 1,
+            "Guard": 1,
+            "Villager": 1,
+        }
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/admin/roles",
+                headers={"X-Admin-Token": main.admin_token},
+                json={
+                    "roles": role_names,
+                    "assignment": "manual",
+                    "role_counts": role_counts,
+                },
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(200, response.status_code)
+        witch = next(player for player in status.json()["players"] if player["identity"] == "Witch")
+        self.assertIn("WITCH", witch["tags"])
+        self.assertIn("GOD", witch["tags"])
+
     def test_random_role_assignment_does_not_require_hidden_role_selects(self):
         role_counts = {
             "Wolf": 1,
@@ -153,6 +183,25 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(400, invalid.status_code)
         self.assertEqual(200, valid.status_code)
         self.assertTrue(valid.json()["token"])
+
+    def test_opening_lobby_requires_saved_role_configuration(self):
+        main.game_config_complete = False
+        main.lobby_open = False
+
+        with TestClient(main.app) as client:
+            response = client.post(
+                "/admin/lobby",
+                headers={"X-Admin-Token": main.admin_token},
+                json={"open": True},
+            )
+            status = client.get(
+                "/admin/status",
+                headers={"X-Admin-Token": main.admin_token},
+            )
+
+        self.assertEqual(409, response.status_code)
+        self.assertEqual("请先保存角色配置", response.json()["detail"])
+        self.assertFalse(status.json()["lobby_open"])
 
     def test_start_endpoint_reports_started(self):
         with patch.object(main, "game_main", new_callable=AsyncMock) as game_main, \

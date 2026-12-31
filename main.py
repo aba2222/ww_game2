@@ -23,17 +23,17 @@ import random
 roles = [
     ("Wolf", [Tag.WEREWOLF, Tag.ALIVE]),
     ("WolfKing", [Tag.WOLFKING, Tag.ALIVE]),
-#    ("Witch", [Tag.WITCH, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
+    ("Witch", [Tag.WITCH, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
     ("Seer", [Tag.SEER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
 #    ("Hunter", [Tag.HUNTER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
     ("Guard", [Tag.GUARD, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
-    ("Villager", [Tag.VILLAGER, Tag.GOODPERSON, Tag.ALIVE]),
     ("Villager", [Tag.VILLAGER, Tag.GOODPERSON, Tag.ALIVE]),
 ]
 
 ROLE_TAGS = {
     "Wolf": [Tag.WEREWOLF, Tag.ALIVE],
     "WolfKing": [Tag.WOLFKING, Tag.ALIVE],
+    "Witch": [Tag.WITCH, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
     "Seer": [Tag.SEER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
     "Guard": [Tag.GUARD, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
     "Villager": [Tag.VILLAGER, Tag.GOODPERSON, Tag.ALIVE],
@@ -66,7 +66,7 @@ game_config_complete = False
 lobby_open = False
 identities_visible = True
 role_assignment_mode = "manual"
-role_counts = {"Wolf": 1, "WolfKing": 1, "Seer": 1, "Guard": 1, "Villager": 2}
+role_counts = {"Wolf": 1, "WolfKing": 1, "Witch": 1, "Seer": 1, "Guard": 1, "Villager": 1}
 admin_password_salt = None
 admin_password_hash = None
 admin_token = None
@@ -268,6 +268,8 @@ async def set_lobby_open(payload: dict, x_admin_token: str = Header(default=None
     open_lobby = payload.get("open")
     if not isinstance(open_lobby, bool):
         raise HTTPException(status_code=400, detail="open 必须是布尔值")
+    if open_lobby and not game_config_complete:
+        raise HTTPException(status_code=409, detail="请先保存角色配置")
     global lobby_open
     lobby_open = open_lobby
     return {"status": "open" if lobby_open else "closed", "lobby_open": lobby_open}

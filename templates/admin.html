@@ -257,11 +257,12 @@
     </main>
 
     <script>
-        const roles = ['Wolf', 'WolfKing', 'Seer', 'Guard', 'Villager'];
-        const roleLabels = { Wolf: '狼人', WolfKing: '狼王', Seer: '预言家', Guard: '守卫', Villager: '村民' };
+        const roles = ['Wolf', 'WolfKing', 'Witch', 'Seer', 'Guard', 'Villager'];
+        const roleLabels = { Wolf: '狼人', WolfKing: '狼王', Witch: '女巫', Seer: '预言家', Guard: '守卫', Villager: '村民' };
         let token = sessionStorage.getItem('adminToken');
         let passwordConfigured = false;
         let assignmentDirty = false;
+        let roleConfigComplete = false;
 
         const auth = document.getElementById('auth');
         const consoleEl = document.getElementById('console');
@@ -285,13 +286,15 @@
 
         function render(data) {
             const badge = document.getElementById('game-badge');
+            roleConfigComplete = data.config_complete;
             badge.textContent = data.game_started
                 ? '游戏进行中'
                 : (data.lobby_open ? '自由聊天室已开放' : (data.config_complete ? '配置完成，等待开放登录' : '等待角色配置'));
             badge.classList.toggle('on', data.game_started);
             document.getElementById('player-count').value = data.player_count;
             document.getElementById('configure-players').disabled = data.game_started;
-            document.getElementById('open-lobby').disabled = data.game_started || data.lobby_open;
+            document.getElementById('open-lobby').disabled = data.game_started || data.lobby_open || !data.config_complete;
+            document.getElementById('open-lobby').title = data.config_complete ? '' : '请先保存角色配置';
             document.getElementById('close-lobby').disabled = data.game_started || !data.lobby_open;
             document.getElementById('identity-visibility').checked = data.identities_visible;
             if (!assignmentDirty) {
@@ -455,6 +458,10 @@
 
         async function setLobby(open) {
             document.getElementById('player-config-error').textContent = '';
+            if (open && !roleConfigComplete) {
+                document.getElementById('player-config-error').textContent = '请先保存角色配置，再开放登录';
+                return;
+            }
             try {
                 await api('/admin/lobby', { method: 'POST', body: JSON.stringify({ open }) });
                 await status();

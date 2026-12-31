@@ -60,6 +60,41 @@ class EmptyRoleStageTests(unittest.IsolatedAsyncioTestCase):
         sleep.assert_awaited_once_with(5)
         send.assert_not_awaited()
 
+    async def test_witch_stage_can_save(self):
+        state = make_state([Tag.WITCH, Tag.ALIVE], [Tag.VILLAGER, Tag.ALIVE])
+        state.night_actions["wolf_kill"] = 1
+
+        with (
+            patch.object(state, "start_stage", new_callable=AsyncMock),
+            patch("stage.send_personal_chat", new_callable=AsyncMock) as send,
+            patch("stage.wait_for_vote", new_callable=AsyncMock, return_value=1),
+        ):
+            result = await WitchStage.result(state)
+
+        self.assertEqual(0, result)
+        self.assertEqual(1, state.night_actions["witch_save"])
+        self.assertEqual(-1, state.night_actions["witch_kill"])
+        self.assertTrue(state.witch_save_used)
+        self.assertFalse(state.witch_kill_used)
+        self.assertEqual([0], state.active_voters)
+        self.assertEqual(2, send.await_count)
+
+    async def test_witch_stage_can_poison(self):
+        state = make_state([Tag.WITCH, Tag.ALIVE], [Tag.VILLAGER, Tag.ALIVE])
+
+        with (
+            patch.object(state, "start_stage", new_callable=AsyncMock),
+            patch("stage.send_personal_chat", new_callable=AsyncMock) as send,
+            patch("stage.wait_for_vote", new_callable=AsyncMock, return_value=1),
+        ):
+            result = await WitchStage.result(state)
+
+        self.assertEqual(0, result)
+        self.assertEqual(1, state.night_actions["witch_kill"])
+        self.assertTrue(state.witch_kill_used)
+        self.assertEqual([0], state.active_voters)
+        self.assertEqual(2, send.await_count)
+
 
 if __name__ == "__main__":
     unittest.main()
