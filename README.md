@@ -14,3 +14,10 @@ uvicorn main:app --reload
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## Vue 模板检查
+
+```bash
+npm install
+npm run check:vue
+```

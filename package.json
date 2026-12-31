@@ -1,0 +1,10 @@
+{
+  "name": "ww-game2-ui",
+  "private": true,
+  "scripts": {
+    "check:vue": "node scripts/check_vue_template.mjs"
+  },
+  "devDependencies": {
+    "@vue/compiler-dom": "^3.5.13"
+  }
+}

@@ -18,6 +18,14 @@
             --wolf-color: #ff2e63;
         }
 
+        [v-cloak] { display: none !important; }
+
+        #app {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+        }
+
         body {
             background: var(--bg-gradient);
             color: var(--text-main);
@@ -81,6 +89,13 @@
         .player-card.dead {
             filter: grayscale(1) brightness(0.5);
             cursor: not-allowed;
+        }
+
+        .player-card.target-pending {
+            background: rgba(233, 69, 96, 0.18);
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 2px rgba(233, 69, 96, 0.22);
+            transform: translateY(-3px);
         }
 
         .player-card.self {
@@ -209,32 +224,6 @@
             display: block;
         }
 
-        /* 交互菜单 */
-        #action-menu {
-            position: fixed;
-            background: var(--panel-bg);
-            border: 1px solid var(--accent-color);
-            border-radius: 8px;
-            padding: 10px;
-            display: none;
-            z-index: 1000;
-            box-shadow: 0 0 20px rgba(0,0,0,0.8);
-        }
-
-        .menu-btn {
-            display: block;
-            width: 100%;
-            padding: 8px 20px;
-            background: none;
-            border: none;
-            color: white;
-            text-align: left;
-            cursor: pointer;
-            border-radius: 4px;
-        }
-
-        .menu-btn:hover { background: var(--accent-color); }
-
         /* 底部 */
         .bottom-shelf {
             padding: 25px;
@@ -249,7 +238,8 @@
             position: relative;
         }
 
-        #msg-in {
+        #msg-in,
+        .message-input {
             width: 100%;
             background: rgba(255,255,255,0.05);
             border: 1px solid rgba(255,255,255,0.1);
@@ -258,9 +248,24 @@
             color: white;
             outline: none;
             transition: border-color 0.3s;
+            box-sizing: border-box;
         }
 
-        #msg-in:focus { border-color: var(--accent-color); }
+        #msg-in:focus,
+        .message-input:focus { border-color: var(--accent-color); }
+
+        .message-input:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+        }
+
+        .selection-hint {
+            padding: 10px 18px;
+            background: rgba(233, 69, 96, 0.12);
+            border-top: 1px solid rgba(233, 69, 96, 0.35);
+            color: #ffb7c3;
+            font-size: 0.85rem;
+        }
 
         .btn-main {
             background: var(--accent-color);
@@ -272,6 +277,11 @@
             display: flex;
             align-items: center;
             justify-content: center;
+        }
+
+        .btn-main:disabled {
+            cursor: not-allowed;
+            opacity: 0.45;
         }
         
         .special-actions { display: flex; gap: 10px; }
@@ -318,212 +328,241 @@
     </style>
 </head>
 <body>
-
-    <div id="login-shield">
-        <div class="login-box">
-            <h1 style="color: var(--accent-color); margin-bottom: 30px;">
-                狼人杀(代码不保熟)
-            </h1>
-            <input id="l-id" type="number" placeholder="编号 (ID)">
-            <input id="l-tk" type="password" placeholder="通行证 (Token)">
-            <button class="pill-btn" style="width: 100%; padding: 15px;" onclick="connect()">进入游戏</button>
+    <div id="app" v-cloak>
+        <div id="login-shield" v-if="!connected">
+            <div class="login-box">
+                <h1 style="color: var(--accent-color); margin-bottom: 30px;">狼人杀(代码不保熟)</h1>
+                <input v-model.number="loginId" type="number" min="0" placeholder="编号 (ID)" @keyup.enter="connect">
+                <input v-model="loginToken" type="password" placeholder="通行证 (Token)" @keyup.enter="connect">
+                <p v-if="connectionError" style="color: var(--wolf-color);">{{ connectionError }}</p>
+                <button class="pill-btn" style="width: 100%; padding: 15px;" :disabled="connecting" @click="connect">
+                    {{ connecting ? '连接中...' : '进入游戏' }}
+                </button>
+            </div>
         </div>
-    </div>
 
-    <div id="action-menu">
-        <!-- 动态按钮 -->
-    </div>
-
-    <aside class="sidebar">
-        <div class="sidebar-header">
-            <h2>SURVIVORS</h2>
-        </div>
-        <div id="p-grid" class="player-grid">
-            <!-- 玩家卡片 -->
-        </div>
-        <div style="padding: 20px; border-top: 1px solid rgba(255,255,255,0.05);">
-            <div id="my-role" style="font-size: 0.75rem; color: var(--text-dim);">身份加载中...</div>
-        </div>
-    </aside>
-
-    <main class="main-content">
-        <header class="top-bar">
-            <div class="status-group">
-                <div class="status-item">
-                    <div class="status-label">Turn</div>
-                    <div id="val-turn" class="status-value">-</div>
-                </div>
-                <div class="status-item">
-                    <div class="status-label">Phase</div>
-                    <div id="val-stage" class="status-value">Waiting</div>
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>SURVIVORS</h2>
+            </div>
+            <div id="p-grid" class="player-grid">
+                <div v-for="player in players" :key="player.id"
+                     class="player-card"
+                     :class="{ alive: player.alive, dead: !player.alive, self: player.id === myId, 'target-pending': player.id === pendingTargetId }"
+                     @click="selectPlayer(player)">
+                    <div class="avatar-circle">{{ player.id }}</div>
+                    <div class="player-name">玩家 {{ player.id }} {{ player.id === myId ? '(你)' : '' }}</div>
+                    <div v-if="player.id === pendingTargetId" class="player-name" style="color: #ffb7c3;">再次点击确认投票</div>
+                    <div v-if="player.sheriff" class="badge-icon">⭐</div>
                 </div>
             </div>
-
-            <div class="timer-box">
-                <svg class="timer-svg" width="50" height="50">
-                    <circle class="timer-circle" cx="25" cy="25" r="20"></circle>
-                </svg>
-                <div id="timer-num" class="timer-text">0</div>
+            <div style="padding: 20px; border-top: 1px solid rgba(255,255,255,0.05);">
+                <div id="my-role" style="font-size: 0.75rem; color: var(--text-dim);">
+                    <template v-if="roleTags.length">我的身份标签:
+                        <span style="color:white">{{ roleTags.join('、') }}</span>
+                    </template>
+                    <template v-else>身份加载中...</template>
+                </div>
             </div>
-        </header>
+        </aside>
 
-        <section id="chat-flow">
-            <!-- 气泡 -->
-        </section>
+        <main class="main-content">
+            <header class="top-bar">
+                <div class="status-group">
+                    <div class="status-item">
+                        <div class="status-label">Turn</div>
+                        <div id="val-turn" class="status-value">{{ turn || '-' }}</div>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-label">Phase</div>
+                        <div id="val-stage" class="status-value">{{ stageLabel }}</div>
+                    </div>
+                </div>
 
-        <footer class="bottom-shelf">
-            <div class="special-actions">
-                <button id="btn-det" class="pill-btn" style="display:none;" onclick="triggerDetonate()">自爆</button>
-                <button id="btn-up" class="pill-btn" style="display:none;" onclick="triggerJoin()">上警</button>
-                <button id="btn-end-speech" class="pill-btn" style="display:none;" onclick="endSpeech()">结束发言</button>
-                <button class="pill-btn" style="border-color: #555; color: #888;" onclick="sendVote(-2)">弃权</button>
+                <div class="timer-box">
+                    <svg class="timer-svg" width="50" height="50">
+                        <circle class="timer-circle" cx="25" cy="25" r="20"
+                                :style="{ strokeDashoffset: timerOffset }"></circle>
+                    </svg>
+                    <div id="timer-num" class="timer-text">{{ timeLeft }}</div>
+                </div>
+            </header>
+
+            <section id="chat-flow" ref="chatFlow">
+                <div v-for="(message, index) in messages" :key="index"
+                     class="bubble"
+                     :class="{ sys: isSystemMessage(message), me: message.player == myId, user: !isSystemMessage(message) && message.player != myId }">
+                    <span v-if="!isSystemMessage(message)" class="bubble-name">玩家 {{ message.player }}</span>
+                    {{ message.msg ?? '' }}
+                </div>
+            </section>
+
+            <div v-if="pendingTargetId !== null" class="selection-hint" role="status">
+                已选择玩家 {{ pendingTargetId }}，请再次点击该玩家确认投票。
             </div>
-            <div class="input-wrap">
-                <input id="msg-in" type="text" placeholder="在这儿说话..." autocomplete="off">
-            </div>
-            <button class="btn-main" onclick="sendMsg()">></button>
-        </footer>
-    </main>
+            <footer class="bottom-shelf">
+                <div class="special-actions">
+                    <button v-if="showDetonate" class="pill-btn" @click="triggerDetonate">自爆</button>
+                    <button v-if="showJoin" class="pill-btn" @click="triggerJoin">上警</button>
+                    <button v-if="showEndSpeech" class="pill-btn" @click="endSpeech">结束发言</button>
+                    <button class="pill-btn" style="border-color: #555; color: #888;" @click="sendVote(-2)">弃权</button>
+                </div>
+                <form class="input-wrap" @submit.prevent="sendMessage">
+                    <input id="msg-in" v-model="draft" class="message-input" type="text" placeholder="在这儿说话..." autocomplete="off" :disabled="!canSpeak">
+                </form>
+                <button class="btn-main" :disabled="!canSpeak || !draft.trim()" @click="sendMessage">&gt;</button>
+            </footer>
+        </main>
+    </div>
 
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script>
-        let ws, myId, timerInterval, timeLeft = 0, totalTime = 0;
-        const TAG_LABELS = {
-            WEREWOLF: '狼人',
-            VILLAGER: '村民',
-            SEER: '预言家',
-            ALIVE: '存活',
-            GOODPERSON: '好人阵营',
-            WITCH: '女巫',
-            GOD: '神职',
-            HUNTER: '猎人',
-            GUARD: '守卫',
-            WOLFKING: '狼王'
-        };
-        const translateTags = tags => tags.map(tag => TAG_LABELS[tag] || tag);
-        /*const sounds = {
-            night_fall: new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3'),
-            day_break: new Audio('https://assets.mixkit.co/active_storage/sfx/2571/2568-preview.mp3'),
-            gunshot: new Audio('https://assets.mixkit.co/active_storage/sfx/1653/1653-preview.mp3'),
-            death: new Audio('https://assets.mixkit.co/active_storage/sfx/2513/2513-preview.mp3'),
-            detonate: new Audio('https://assets.mixkit.co/active_storage/sfx/2512/2513-preview.mp3')
-        };*/
+        const { createApp, computed, nextTick } = Vue;
 
-        function connect() {
-            myId = parseInt(document.getElementById('l-id').value);
-            const tk = document.getElementById('l-tk').value;
-            /*REMERBER IT!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!*/
-            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            ws = new WebSocket(`${protocol}//${location.host}/ws/${myId}?token=${tk}`);
-            
-            ws.onopen = () => document.getElementById('login-shield').style.display = 'none';
-            ws.onmessage = e => handle(JSON.parse(e.data));
-            ws.onclose = e => { if(e.code === 1008) alert("鉴权失败"); location.reload(); };
-        }
+        createApp({
+            setup() {
+                const loginId = Vue.ref(0);
+                const loginToken = Vue.ref('');
+                const connecting = Vue.ref(false);
+                const connected = Vue.ref(false);
+                const connectionError = Vue.ref('');
+                const myId = Vue.ref(null);
+                const players = Vue.ref([]);
+                const messages = Vue.ref([]);
+                const turn = Vue.ref(0);
+                const stage = Vue.ref('Waiting');
+                const speaker = Vue.ref(null);
+                const roleTags = Vue.ref([]);
+                const timeLeft = Vue.ref(0);
+                const totalTime = Vue.ref(0);
+                const draft = Vue.ref('');
+                const chatFlow = Vue.ref(null);
+                const pendingTargetId = Vue.ref(null);
+                let socket = null;
+                let timerInterval = null;
 
-        function handle(data) {
-            if (data.type === 'sync') {
-                document.getElementById('val-turn').textContent = data.turn;
-                document.getElementById('val-stage').textContent = data.current_stage;
-                updateControls(data.current_stage, data.current_speaker);
-                renderPlayers(data.players);
-                if(data.history) data.history.forEach(m => append(m));
-                if(data.player_id === myId && data.players[myId].tags) {
-                    document.getElementById('my-role').innerHTML = `我的身份标签: <span style="color:white">${translateTags(data.players[myId].tags).join('、')}</span>`;
+                const TAG_LABELS = {
+                    WEREWOLF: '狼人', VILLAGER: '村民', SEER: '预言家', ALIVE: '存活',
+                    GOODPERSON: '好人阵营', WITCH: '女巫', GOD: '神职', HUNTER: '猎人',
+                    GUARD: '守卫', WOLFKING: '狼王'
+                };
+                const SPEECH_STAGES = ['Discussion', 'DiscussionStage', 'SheriffSpeech', 'SheriffSpeechStage', 'Testament', 'TestamentStage'];
+                const stageLabel = computed(() => stage.value === 'Waiting' ? 'Waiting' : stage.value);
+                const timerOffset = computed(() => totalTime.value ? 126 - (timeLeft.value / totalTime.value) * 126 : 126);
+                const canSpeak = computed(() => !SPEECH_STAGES.includes(stage.value) || speaker.value === myId.value);
+                const showJoin = computed(() => stage.value === 'SheriffElectionStage');
+                const showDetonate = computed(() => ['DayStage', 'SheriffElectionStage'].includes(stage.value));
+                const showEndSpeech = computed(() => SPEECH_STAGES.includes(stage.value) && speaker.value === myId.value);
+
+                function connect() {
+                    if (loginId.value === null || loginId.value === '' || !loginToken.value) {
+                        connectionError.value = '请输入编号和通行证';
+                        return;
+                    }
+                    connecting.value = true;
+                    connectionError.value = '';
+                    myId.value = Number(loginId.value);
+                    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    socket = new WebSocket(`${protocol}//${location.host}/ws/${myId.value}?token=${encodeURIComponent(loginToken.value)}`);
+                    socket.onopen = () => {
+                        connected.value = true;
+                        connecting.value = false;
+                    };
+                    socket.onmessage = event => handle(JSON.parse(event.data));
+                    socket.onclose = event => {
+                        connected.value = false;
+                        connecting.value = false;
+                        connectionError.value = event.code === 1008 ? '鉴权失败，请检查编号和通行证' : '连接已断开';
+                    };
+                    socket.onerror = () => {
+                        connectionError.value = '无法连接到游戏服务器';
+                    };
                 }
-            } else if (data.type === 'chat') {
-                append(data);
-            } else if (data.type === 'stage_start') {
-                startTimer(data.duration);
-                document.getElementById('val-stage').textContent = data.stage;
-                updateControls(data.stage, data.speaker);
-            } else if (data.type === 'sound') {
-                /*if(sounds[data.effect]) sounds[data.effect].play().catch(()=>{});*/
+
+                function handle(data) {
+                    if (data.type === 'sync') {
+                        pendingTargetId.value = null;
+                        turn.value = data.turn;
+                        stage.value = data.current_stage;
+                        speaker.value = data.current_speaker;
+                        players.value = data.players || [];
+                        messages.value = (data.history || []).slice();
+                        const self = players.value.find(player => player.id === myId.value);
+                        roleTags.value = self?.tags?.map(tag => TAG_LABELS[tag] || tag) || [];
+                        scrollChat();
+                    } else if (data.type === 'chat') {
+                        messages.value.push(data);
+                        scrollChat();
+                    } else if (data.type === 'stage_start') {
+                        pendingTargetId.value = null;
+                        stage.value = data.stage;
+                        speaker.value = data.speaker;
+                        startTimer(data.duration);
+                    }
+                }
+
+                function startTimer(seconds) {
+                    clearInterval(timerInterval);
+                    totalTime.value = seconds;
+                    timeLeft.value = seconds;
+                    timerInterval = setInterval(() => {
+                        timeLeft.value = Math.max(0, timeLeft.value - 1);
+                        if (timeLeft.value === 0) clearInterval(timerInterval);
+                    }, 1000);
+                }
+
+                function scrollChat() {
+                    nextTick(() => {
+                        if (chatFlow.value) chatFlow.value.scrollTop = chatFlow.value.scrollHeight;
+                    });
+                }
+
+                function selectPlayer(player) {
+                    if (!player.alive) return;
+                    if (pendingTargetId.value === player.id) {
+                        sendVote(player.id);
+                        pendingTargetId.value = null;
+                        return;
+                    }
+                    pendingTargetId.value = player.id;
+                }
+
+                function sendMessage() {
+                    if (!canSpeak.value || !draft.value.trim() || socket?.readyState !== WebSocket.OPEN) return;
+                    socket.send(JSON.stringify({ type: 'chat', msg: draft.value.trim() }));
+                    draft.value = '';
+                }
+
+                function sendVote(target) {
+                    pendingTargetId.value = null;
+                    socket?.send(JSON.stringify({ type: 'vote', target }));
+                }
+
+                function triggerJoin() {
+                    socket?.send(JSON.stringify({ type: 'vote', target: -99 }));
+                }
+
+                function triggerDetonate() {
+                    if (confirm('自爆身份？')) socket?.send(JSON.stringify({ type: 'detonate' }));
+                }
+
+                function endSpeech() {
+                    socket?.send(JSON.stringify({ type: 'end_speech' }));
+                }
+
+                function isSystemMessage(message) {
+                    return message.player === 'System';
+                }
+
+                return {
+                    loginId, loginToken, connecting, connected, connectionError, myId, players,
+                    messages, turn, stage, stageLabel, roleTags, timeLeft, timerOffset, draft,
+                    chatFlow, pendingTargetId, canSpeak, showJoin, showDetonate, showEndSpeech,
+                    connect, selectPlayer, sendVote, sendMessage, triggerJoin, triggerDetonate,
+                    endSpeech, isSystemMessage
+                };
             }
-        }
-
-        function startTimer(sec) {
-            clearInterval(timerInterval);
-            timeLeft = sec; totalTime = sec;
-            const circle = document.querySelector('.timer-circle');
-            document.getElementById('timer-num').textContent = sec;
-            circle.style.strokeDashoffset = 0;
-            timerInterval = setInterval(() => {
-                timeLeft--;
-                document.getElementById('timer-num').textContent = Math.max(0, timeLeft);
-                const offset = 126 - (timeLeft / totalTime) * 126;
-                circle.style.strokeDashoffset = offset;
-                if(timeLeft <= 0) clearInterval(timerInterval);
-            }, 1000);
-        }
-
-        function renderPlayers(list) {
-            const grid = document.getElementById('p-grid');
-            grid.innerHTML = '';
-            list.forEach(p => {
-                const card = document.createElement('div');
-                card.className = `player-card ${p.alive ? 'alive' : 'dead'} ${p.id === myId ? 'self' : ''}`;
-                card.onclick = (e) => showMenu(e, p);
-                card.innerHTML = `
-                    <div class="avatar-circle">${p.id}</div>
-                    <div class="player-name">玩家 ${p.id} ${p.id===myId?'(你)':''}</div>
-                    ${p.sheriff ? '<div class="badge-icon">⭐</div>' : ''}
-                `;
-                grid.appendChild(card);
-            });
-        }
-
-        function showMenu(e, p) {
-            if(!p.alive || p.id === myId) return;
-            const menu = document.getElementById('action-menu');
-            menu.style.display = 'block';
-            menu.style.left = e.pageX + 'px';
-            menu.style.top = e.pageY + 'px';
-            menu.innerHTML = `<button class="menu-btn" onclick="sendVote(${p.id})">选中此目标</button>`;
-            
-            const hide = () => { menu.style.display = 'none'; document.removeEventListener('click', hide); };
-            setTimeout(() => document.addEventListener('click', hide), 10);
-        }
-
-        function updateControls(stage, speaker = null) {
-            document.getElementById('btn-up').style.display = (stage === "SheriffElectionStage") ? "block" : "none";
-            document.getElementById('btn-det').style.display = ["DayStage", "SheriffElectionStage"].includes(stage) ? "block" : "none";
-            const speechStages = ["Discussion", "DiscussionStage", "SheriffSpeech", "SheriffSpeechStage", "Testament", "TestamentStage"];
-            document.getElementById('btn-end-speech').style.display = (speechStages.includes(stage) && speaker === myId) ? "block" : "none";
-
-            const canSpeak = !speechStages.includes(stage) || speaker === myId;
-            document.getElementById('msg-in').disabled = !canSpeak;
-            document.querySelector('.bottom-shelf .btn-main').disabled = !canSpeak;
-        }
-
-        function append(m) {
-            const flow = document.getElementById('chat-flow');
-            const isSys = m.player === 'System';
-            const wrap = document.createElement('div');
-            wrap.className = `bubble ${isSys ? 'sys' : (m.player == myId ? 'me' : 'user')}`;
-            if(!isSys) {
-                const name = document.createElement('span');
-                name.className = 'bubble-name';
-                name.textContent = `玩家 ${m.player}`;
-                wrap.appendChild(name);
-            }
-            wrap.appendChild(document.createTextNode(String(m.msg ?? '')));
-            flow.appendChild(wrap);
-            flow.scrollTop = flow.scrollHeight;
-        }
-
-        function sendMsg() {
-            const i = document.getElementById('msg-in');
-            if(i.disabled || !i.value.trim()) return;
-            ws.send(JSON.stringify({type:'chat', msg:i.value}));
-            i.value = '';
-        }
-
-        function sendVote(target) { ws.send(JSON.stringify({type:'vote', target:target})); }
-        function triggerJoin() { ws.send(JSON.stringify({type:'vote', target:-99})); }
-        function triggerDetonate() { if(confirm("自爆身份？")) ws.send(JSON.stringify({type:'detonate'})); }
-        function endSpeech() { ws.send(JSON.stringify({type:'end_speech'})); }
-
-        document.getElementById('msg-in').onkeypress = e => { if(e.key==='Enter') sendMsg(); };
+        }).mount('#app');
     </script>
 </body>
 </html>
