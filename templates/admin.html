@@ -3,593 +3,187 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>狼人杀管理员控制台</title>
+    <title>狼人杀 · 管理员控制台</title>
     <style>
         :root {
-            --bg: #121212;
-            --panel: #1d1d1f;
-            --panel-soft: #28282b;
-            --line: #3a3a3d;
-            --text: #f4f1ee;
-            --muted: #aaa6a2;
-            --red: #e34d59;
-            --red-dark: #8f2d35;
-            --green: #53b985;
+            --canvas-bg: linear-gradient(145deg, #e8f0fa 0%, #f4effb 48%, #e5f3f8 100%);
+            --orb-1: rgba(56, 168, 255, 0.42);
+            --orb-2: rgba(168, 122, 255, 0.34);
+            --glass-bg: rgba(255, 255, 255, 0.58);
+            --glass-bg-strong: rgba(255, 255, 255, 0.8);
+            --glass-bg-subtle: rgba(255, 255, 255, 0.4);
+            --glass-border: rgba(255, 255, 255, 0.74);
+            --glass-highlight: rgba(255, 255, 255, 0.96);
+            --glass-shadow: 0 22px 54px rgba(15, 23, 42, 0.09);
+            --text-primary: #0f172a;
+            --text-secondary: #334155;
+            --text-muted: #64748b;
+            --accent: #007aff;
+            --accent-soft: rgba(0, 122, 255, 0.14);
         }
-        * { box-sizing: border-box; }
+
+        body[data-theme="midnight"] {
+            --canvas-bg: linear-gradient(145deg, #070b14 0%, #0f172a 50%, #0b1222 100%);
+            --orb-1: rgba(56, 139, 253, 0.36);
+            --orb-2: rgba(139, 92, 246, 0.3);
+            --glass-bg: rgba(255, 255, 255, 0.08);
+            --glass-bg-strong: rgba(26, 35, 54, 0.74);
+            --glass-bg-subtle: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.18);
+            --glass-highlight: rgba(255, 255, 255, 0.28);
+            --glass-shadow: 0 26px 64px rgba(0, 0, 0, 0.46);
+            --text-primary: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent: #0a84ff;
+            --accent-soft: rgba(10, 132, 255, 0.22);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+            background: var(--canvas-bg);
+            color: var(--text-primary);
             min-height: 100vh;
-            background: var(--bg);
-            color: var(--text);
-            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            padding: 24px;
         }
-        button, input, select { font: inherit; }
-        button {
-            border: 0;
-            border-radius: 12px;
-            padding: 11px 16px;
+
+        .ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+        .orb { position: absolute; border-radius: 50%; filter: blur(88px); }
+        .orb-1 { width: 48vw; height: 48vw; top: -15%; left: -8%; background: var(--orb-1); }
+        .orb-2 { width: 46vw; height: 46vw; bottom: -16%; right: -8%; background: var(--orb-2); }
+
+        .shell { position: relative; z-index: 1; max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+        .glass {
+            background: var(--glass-bg);
+            backdrop-filter: blur(36px) saturate(195%);
+            -webkit-backdrop-filter: blur(36px) saturate(195%);
+            border: 1px solid var(--glass-border);
+            box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+            border-radius: 26px;
+            padding: 22px;
+        }
+
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .btn {
+            border: 1px solid var(--glass-border);
+            background: var(--glass-bg-subtle);
+            color: var(--text-primary);
+            border-radius: 999px;
+            padding: 8px 16px;
+            font-size: 0.84rem;
+            font-weight: 600;
             cursor: pointer;
-            background: var(--red);
-            color: white;
-            font-weight: 700;
-        }
-        button:hover { background: #f05c67; }
-        button:disabled { cursor: not-allowed; opacity: .45; }
-        input, select {
-            width: 100%;
-            border: 1px solid var(--line);
-            border-radius: 10px;
-            padding: 11px 12px;
-            background: #111;
-            color: var(--text);
-            outline: none;
-        }
-        input:focus, select:focus { border-color: var(--red); }
-        .app { max-width: 1180px; margin: 0 auto; padding: 28px; }
-        .top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 16px;
-            margin-bottom: 22px;
-        }
-        .top h1 { margin: 0; font-size: 1.55rem; }
-        .top p { margin: 6px 0 0; color: var(--muted); }
-        .badge {
+            text-decoration: none;
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            border: 1px solid var(--line);
+            gap: 6px;
+        }
+        .btn-primary { background: var(--accent); border-color: transparent; color: #ffffff; }
+        .input {
+            height: 40px;
+            padding: 0 14px;
             border-radius: 999px;
-            padding: 8px 12px;
-            color: var(--muted);
-            background: var(--panel);
+            border: 1px solid var(--glass-border);
+            background: var(--glass-bg-strong);
+            color: var(--text-primary);
+            outline: none;
+            flex: 1;
         }
-        .badge.on { color: #9eddb8; border-color: #356747; }
-        .grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px; }
-        .panel {
-            background: var(--panel);
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            padding: 20px;
-        }
-        .panel h2 { margin: 0 0 16px; font-size: 1.05rem; }
-        .auth {
-            max-width: 440px;
-            margin: 12vh auto;
-            background: var(--panel);
-            border: 1px solid var(--line);
-            border-radius: 18px;
-            padding: 28px;
-        }
-        .auth h1 { margin-top: 0; }
-        .auth p { color: var(--muted); }
-        .field { margin-bottom: 13px; }
-        .field label { display: block; margin-bottom: 7px; color: var(--muted); font-size: .88rem; }
-        .error { min-height: 20px; color: #ff8991; margin: 10px 0; }
-        .roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-        .role-row {
-            display: grid;
-            grid-template-columns: 58px 1fr;
-            gap: 10px;
-            align-items: center;
-            padding: 10px;
-            background: var(--panel-soft);
-            border-radius: 12px;
-        }
-        .player-id { color: var(--muted); font-size: .86rem; }
-        .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
-        .secondary { background: #343437; }
-        .players { display: grid; gap: 9px; }
-        .player {
-            display: grid;
-            grid-template-columns: 42px 1fr auto;
-            gap: 10px;
-            align-items: center;
-            padding: 11px;
-            background: var(--panel-soft);
-            border-radius: 12px;
-        }
-        .avatar {
-            width: 42px;
-            height: 42px;
-            display: grid;
-            place-items: center;
-            border-radius: 11px;
-            background: #121212;
-            color: var(--red);
-            font-weight: 800;
-        }
-        .player strong { display: block; }
-        .player small { color: var(--muted); }
-        .status { color: var(--muted); font-size: .82rem; }
-        .status.alive { color: #78c99c; }
-        .messages { max-height: 430px; overflow: auto; display: grid; gap: 9px; margin-bottom: 14px; }
-        .message {
-            padding: 11px 13px;
-            border-radius: 12px;
-            background: var(--panel-soft);
-        }
-        .message.admin { border-left: 3px solid var(--red); }
-        .message small { color: var(--muted); display: block; margin-bottom: 5px; }
-        .compose { display: grid; gap: 10px; }
-        .compose-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
-        .token-list { max-height: 180px; overflow: auto; display: grid; gap: 8px; margin-top: 10px; }
-        .token-row { display: grid; grid-template-columns: 70px 1fr; gap: 10px; align-items: center; }
-        .token-row label { color: var(--muted); }
-        .inline-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .toggle-row {
+        .rooms { display: grid; gap: 12px; margin-top: 14px; }
+        .room-card {
+            padding: 16px 18px;
+            border-radius: 20px;
+            background: var(--glass-bg-subtle);
+            border: 1px solid var(--glass-border);
             display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 12px 0;
-            color: var(--muted);
-        }
-        .toggle-row input { width: auto; }
-        .role-count-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 10px;
-            margin: 14px 0;
-        }
-        .role-count-item {
-            display: grid;
-            grid-template-columns: 1fr 68px;
-            gap: 8px;
-            align-items: center;
-            padding: 10px;
-            border: 1px solid var(--line);
-            border-radius: 10px;
-            background: var(--panel-soft);
-        }
-        .role-count-item label { color: var(--muted); }
-        .role-count-item input { padding: 8px; }
-        .hidden { display: none !important; }
-        @media (max-width: 800px) {
-            .grid { grid-template-columns: 1fr; }
-            .top { align-items: flex-start; }
+            flex-direction: column;
+            gap: 12px;
         }
     </style>
 </head>
 <body>
-    <section id="auth" class="auth">
-        <h1>管理员控制台</h1>
-        <p id="auth-description">首次启动游戏时，请设置管理员密码。</p>
-        <div class="field">
-            <label for="password">管理员密码</label>
-            <input id="password" type="password" autocomplete="current-password" placeholder="至少 6 位">
-        </div>
-        <div id="auth-error" class="error"></div>
-        <button id="auth-submit" style="width:100%">设置密码并进入</button>
-    </section>
+    <div class="ambient" aria-hidden="true">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+    </div>
 
-    <main id="console" class="app hidden">
-        <header class="top">
+    <main class="shell">
+        <header class="glass row">
             <div>
-                <h1>游戏管理员控制台</h1>
-                <p>角色配置、实时消息与玩家状态监控</p>
+                <h1 style="font-size: 1.3rem;">狼人杀 · 管理员控制台</h1>
+                <p style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px;">
+                    已升级为免 Token 房间制：所有对局均可直接在大厅创建，此处用于实时巡检全部活跃房间与发送法官广播。
+                </p>
             </div>
-            <span id="game-badge" class="badge">未启动</span>
+            <div class="row">
+                <a class="btn btn-primary" href="/">前往游戏大厅</a>
+                <button id="refresh" class="btn" type="button">刷新房间</button>
+            </div>
         </header>
 
-        <div class="grid">
-            <section class="panel">
-                <h2>玩家配置与登录开放</h2>
-                <div class="field">
-                    <label for="player-count">玩家个数</label>
-                    <input id="player-count" type="number" min="1" value="6">
-                </div>
-                <div id="token-list" class="token-list"></div>
-                <div class="actions">
-                    <button id="configure-players">保存玩家与 token</button>
-                    <button id="open-lobby" class="secondary">开放登录</button>
-                    <button id="close-lobby" class="secondary">关闭登录</button>
-                </div>
-                <div id="player-config-error" class="error"></div>
-            </section>
-
-            <section class="panel">
-                <h2>角色配置与分配</h2>
-                <label class="toggle-row">
-                    <input id="identity-visibility" type="checkbox" checked>
-                    查看所有玩家身份
-                </label>
-                <div class="field">
-                    <label for="assignment-mode">分配方式</label>
-                    <select id="assignment-mode">
-                        <option value="random">选定角色后随机分配</option>
-                        <option value="manual">手动分配角色</option>
-                    </select>
-                </div>
-                <h3 style="font-size:.9rem;margin:18px 0 8px;">本轮启用角色与数量</h3>
-                <div id="role-count-grid" class="role-count-grid"></div>
-                <div id="role-list" class="roles"></div>
-                <div class="actions">
-                    <button id="save-roles">保存角色配置</button>
-                    <button id="start-game" class="secondary">启动游戏</button>
-                </div>
-                <div id="config-error" class="error"></div>
-            </section>
-
-            <section class="panel">
-                <h2>玩家状态</h2>
-                <div id="players" class="players"></div>
-            </section>
-
-            <section class="panel" style="grid-column: 1 / -1">
-                <h2>消息监控与发送</h2>
-                <div id="messages" class="messages"></div>
-                <div class="compose">
-                    <div class="compose-row">
-                        <input id="broadcast-text" placeholder="向所有玩家广播消息">
-                        <button id="broadcast">广播</button>
-                    </div>
-                    <div class="compose-row">
-                        <select id="private-target"></select>
-                        <button id="private-send" class="secondary">发送私信</button>
-                    </div>
-                    <input id="private-text" placeholder="私信内容">
-                </div>
-                <div id="message-error" class="error"></div>
-            </section>
-        </div>
+        <section class="glass">
+            <h2 style="font-size: 1rem;">活跃房间列表</h2>
+            <div id="rooms" class="rooms"></div>
+        </section>
     </main>
 
     <script>
-        const roles = ['Wolf', 'WolfKing', 'Witch', 'Seer', 'Guard', 'Villager'];
-        const roleLabels = { Wolf: '狼人', WolfKing: '狼王', Witch: '女巫', Seer: '预言家', Guard: '守卫', Villager: '村民' };
-        let token = sessionStorage.getItem('adminToken');
-        let passwordConfigured = false;
-        let assignmentDirty = false;
-        let roleConfigComplete = false;
+        const savedTheme = localStorage.getItem('game-theme');
+        if (savedTheme === 'midnight') document.body.dataset.theme = 'midnight';
 
-        const auth = document.getElementById('auth');
-        const consoleEl = document.getElementById('console');
-        const authError = document.getElementById('auth-error');
-        const configError = document.getElementById('config-error');
-        const messageError = document.getElementById('message-error');
-
-        async function api(path, options = {}) {
-            const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-            if (token) headers['X-Admin-Token'] = token;
-            const response = await fetch(path, { ...options, headers });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.detail || '请求失败');
-            return data;
+        function escapeHtml(v) {
+            const d = document.createElement('div');
+            d.textContent = String(v ?? '');
+            return d.innerHTML;
         }
 
-        async function status() {
-            const data = await api('/admin/status');
-            render(data);
-        }
-
-        function render(data) {
-            const badge = document.getElementById('game-badge');
-            roleConfigComplete = data.config_complete;
-            badge.textContent = data.game_started
-                ? '游戏进行中'
-                : (data.lobby_open ? '自由聊天室已开放' : (data.config_complete ? '配置完成，等待开放登录' : '等待角色配置'));
-            badge.classList.toggle('on', data.game_started);
-            document.getElementById('player-count').value = data.player_count;
-            document.getElementById('configure-players').disabled = data.game_started;
-            document.getElementById('open-lobby').disabled = data.game_started || data.lobby_open || !data.config_complete;
-            document.getElementById('open-lobby').title = data.config_complete ? '' : '请先保存角色配置';
-            document.getElementById('close-lobby').disabled = data.game_started || !data.lobby_open;
-            document.getElementById('identity-visibility').checked = data.identities_visible;
-            if (!assignmentDirty) {
-                document.getElementById('assignment-mode').value = data.role_assignment_mode;
-            }
-            renderRoleCounts(data.role_counts);
-            document.getElementById('save-roles').disabled = data.game_started;
-            document.getElementById('start-game').disabled = data.game_started || !data.config_complete;
-            document.getElementById('broadcast-text').disabled = !data.lobby_open && !data.game_started;
-            document.getElementById('broadcast').disabled = !data.lobby_open && !data.game_started;
-            document.getElementById('private-text').disabled = !data.lobby_open && !data.game_started;
-            document.getElementById('private-target').disabled = !data.lobby_open && !data.game_started;
-            document.getElementById('private-send').disabled = !data.lobby_open && !data.game_started;
-            const effectiveAssignment = assignmentDirty
-                ? document.getElementById('assignment-mode').value
-                : data.role_assignment_mode;
-            renderTokens(data.players);
-            renderPlayers(data.players);
-            renderMessages(data.history);
-            renderRoles(
-                data.players,
-                !data.identities_visible || effectiveAssignment === 'random',
-                effectiveAssignment,
-                data.role_counts
-            );
-        }
-
-        function renderRoleCounts(counts) {
-            const container = document.getElementById('role-count-grid');
-            const signature = roles.map(role => `${role}:${counts[role] || 0}`).join('|');
-            if (container.dataset.signature === signature) return;
-            container.dataset.signature = signature;
-            container.innerHTML = roles.map(role => `
-                <div class="role-count-item">
-                    <label for="role-count-${role}">${roleLabels[role]}</label>
-                    <input id="role-count-${role}" data-role-count="${role}" type="number" min="0" value="${counts[role] || 0}">
-                </div>
-            `).join('');
-        }
-
-        function renderTokens(players) {
-            const container = document.getElementById('token-list');
-            if (container.dataset.count === String(players.length)) return;
-            container.dataset.count = String(players.length);
-            container.innerHTML = players.map(player => `
-                <div class="token-row">
-                    <label for="token-${player.id}">玩家 ${player.id}</label>
-                    <input id="token-${player.id}" data-token="${player.id}" value="${escapeHtml(player.token)}">
-                </div>
-            `).join('');
-        }
-
-        function renderPlayers(players) {
-            const container = document.getElementById('players');
-            container.innerHTML = players.map(player => `
-                <div class="player">
-                    <div class="avatar">${player.id}</div>
-                    <div>
-                        <strong>${roleLabels[player.identity] || player.identity}</strong>
-                        <small>${player.tags.join(' / ') || '未配置身份'}</small>
-                    </div>
-                    <span class="status ${player.alive ? 'alive' : ''}">
-                        ${player.alive ? '存活' : '已死亡'} · ${player.connected ? '在线' : '离线'}
-                    </span>
-                </div>
-            `).join('');
-            const target = document.getElementById('private-target');
-            target.innerHTML = players.map(player => `<option value="${player.id}">玩家 ${player.id}（${roleLabels[player.identity] || player.identity}）</option>`).join('');
-        }
-
-        function renderMessages(history) {
-            const container = document.getElementById('messages');
-            container.innerHTML = history.map(item => `
-                <div class="message ${item.player === '管理员' ? 'admin' : ''}">
-                    <small>${item.player === '管理员' ? '管理员' : `玩家 ${item.player}`} · ${item.scope || 'public'}</small>
-                    ${escapeHtml(item.msg || '')}
-                </div>
-            `).join('');
-            container.scrollTop = container.scrollHeight;
-        }
-
-        function renderRoles(players, hidden, assignmentMode, roleCounts) {
-            const container = document.getElementById('role-list');
-            const signature = `${assignmentMode}:${hidden}:${roles.map(role => roleCounts[role] || 0).join(',')}:${players.map(player => player.id).join(',')}`;
-            if (container.dataset.signature === signature) return;
-            container.dataset.signature = signature;
-            if (hidden || assignmentMode === 'random') {
-                container.innerHTML = players.map(player => `
-                    <div class="role-row">
-                        <span class="player-id">玩家 ${player.id}</span>
-                        <span class="status">身份保密${assignmentMode === 'random' ? '（随机分配）' : ''}</span>
-                    </div>
-                `).join('');
+        async function loadRooms() {
+            const res = await fetch('/api/rooms');
+            const data = await res.json();
+            const list = data.rooms || [];
+            const box = document.getElementById('rooms');
+            if (!list.length) {
+                box.innerHTML = '<p style="color: var(--text-muted); font-size: 0.86rem;">当前暂无活跃房间，点击右上角「前往游戏大厅」即可一键创建。</p>';
                 return;
             }
-            container.innerHTML = players.map(player => `
-                <div class="role-row">
-                    <span class="player-id">玩家 ${player.id}</span>
-                    <select data-player="${player.id}">
-                        ${roles.filter(role => (roleCounts[role] || 0) > 0).map(role => `<option value="${role}" ${role === (roles.includes(player.identity) ? player.identity : roles.find(candidate => (roleCounts[candidate] || 0) > 0)) ? 'selected' : ''}>${roleLabels[role]}</option>`).join('')}
-                    </select>
+            box.innerHTML = list.map(r => `
+                <div class="room-card">
+                    <div class="row">
+                        <div>
+                            <strong style="font-size: 1.02rem; letter-spacing: 0.08em;">房间 ${escapeHtml(r.code)}</strong>
+                            <span style="margin-left: 10px; font-size: 0.82rem; color: var(--text-secondary);">
+                                ${r.player_count}人局 · 真人 ${r.humans} / AI ${r.ais} · 第 ${r.day} 天 (${escapeHtml(r.phase)})
+                            </span>
+                        </div>
+                        <a class="btn" href="/?room=${encodeURIComponent(r.code)}" target="_blank">打开房间</a>
+                    </div>
+                    <div class="row">
+                        <input class="input" data-broadcast-input="${escapeHtml(r.code)}" placeholder="向房间 ${escapeHtml(r.code)} 发送法官广播...">
+                        <button class="btn btn-primary" type="button" data-broadcast-btn="${escapeHtml(r.code)}">发送广播</button>
+                    </div>
                 </div>
             `).join('');
-        }
 
-        function escapeHtml(value) {
-            const div = document.createElement('div');
-            div.textContent = value;
-            return div.innerHTML;
-        }
-
-        async function authenticate() {
-            const password = document.getElementById('password').value;
-            authError.textContent = '';
-            try {
-                const data = passwordConfigured
-                    ? await api('/admin/login', { method: 'POST', body: JSON.stringify({ password }) })
-                    : await api('/admin/password', { method: 'POST', body: JSON.stringify({ password }) });
-                token = data.token;
-                sessionStorage.setItem('adminToken', token);
-                auth.classList.add('hidden');
-                consoleEl.classList.remove('hidden');
-                await status();
-            } catch (error) {
-                authError.textContent = error.message;
-            }
-        }
-
-        document.getElementById('auth-submit').addEventListener('click', authenticate);
-        document.getElementById('password').addEventListener('keydown', event => {
-            if (event.key === 'Enter') authenticate();
-        });
-
-        document.getElementById('player-count').addEventListener('change', event => {
-            const count = Math.max(1, Number(event.target.value) || 1);
-            event.target.value = count;
-            const container = document.getElementById('token-list');
-            container.dataset.count = '';
-            container.innerHTML = Array.from({ length: count }, (_, playerId) => `
-                <div class="token-row">
-                    <label for="token-${playerId}">玩家 ${playerId}</label>
-                    <input id="token-${playerId}" data-token="${playerId}" value="token_${playerId}">
-                </div>
-            `).join('');
-        });
-
-        document.getElementById('configure-players').addEventListener('click', async () => {
-            document.getElementById('player-config-error').textContent = '';
-            const count = Number(document.getElementById('player-count').value);
-            const tokens = [...document.querySelectorAll('[data-token]')].map(input => input.value);
-            try {
-                await api('/admin/configuration', {
-                    method: 'POST',
-                    body: JSON.stringify({ player_count: count, tokens })
+            box.querySelectorAll('[data-broadcast-btn]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const code = btn.dataset.broadcastBtn;
+                    const input = box.querySelector(`[data-broadcast-input="${code}"]`);
+                    const message = (input?.value || '').trim();
+                    if (!message) return;
+                    await fetch(`/api/rooms/${encodeURIComponent(code)}/broadcast`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message })
+                    });
+                    input.value = '';
                 });
-                await status();
-            } catch (error) {
-                document.getElementById('player-config-error').textContent = error.message;
-            }
-        });
-
-        async function setLobby(open) {
-            document.getElementById('player-config-error').textContent = '';
-            if (open && !roleConfigComplete) {
-                document.getElementById('player-config-error').textContent = '请先保存角色配置，再开放登录';
-                return;
-            }
-            try {
-                await api('/admin/lobby', { method: 'POST', body: JSON.stringify({ open }) });
-                await status();
-            } catch (error) {
-                document.getElementById('player-config-error').textContent = error.message;
-            }
+            });
         }
 
-        document.getElementById('open-lobby').addEventListener('click', () => setLobby(true));
-        document.getElementById('close-lobby').addEventListener('click', () => setLobby(false));
-
-        document.getElementById('assignment-mode').addEventListener('change', event => {
-            assignmentDirty = true;
-            const container = document.getElementById('role-list');
-            const players = Array.from(
-                { length: Number(document.getElementById('player-count').value) || 1 },
-                (_, id) => ({ id, identity: 'Villager' })
-            );
-            container.dataset.signature = '';
-            renderRoles(players, false, event.target.value, Object.fromEntries(
-                [...document.querySelectorAll('[data-role-count]')].map(input => [input.dataset.roleCount, Number(input.value)])
-            ));
-        });
-
-        document.getElementById('identity-visibility').addEventListener('change', async event => {
-            configError.textContent = '';
-            if (!event.target.checked) {
-                document.getElementById('assignment-mode').value = 'random';
-                assignmentDirty = true;
-            }
-            try {
-                await api('/admin/identity-visibility', {
-                    method: 'POST',
-                    body: JSON.stringify({ visible: event.target.checked })
-                });
-                await status();
-            } catch (error) {
-                configError.textContent = error.message;
-                event.target.checked = !event.target.checked;
-            }
-        });
-
-        document.getElementById('save-roles').addEventListener('click', async () => {
-            configError.textContent = '';
-            const identitiesHidden = !document.getElementById('identity-visibility').checked;
-            const roleNames = identitiesHidden
-                ? []
-                : [...document.querySelectorAll('[data-player]')].map(select => select.value);
-            const roleCounts = Object.fromEntries(
-                [...document.querySelectorAll('[data-role-count]')].map(input => [input.dataset.roleCount, Number(input.value)])
-            );
-            try {
-                const assignment = identitiesHidden
-                    ? 'random'
-                    : document.getElementById('assignment-mode').value;
-                await api('/admin/roles', {
-                    method: 'POST',
-                    body: JSON.stringify({ roles: roleNames, role_counts: roleCounts, assignment })
-                });
-                assignmentDirty = false;
-                await status();
-            } catch (error) {
-                configError.textContent = error.message;
-            }
-        });
-
-        document.getElementById('start-game').addEventListener('click', async () => {
-            configError.textContent = '';
-            try {
-                await api('/admin/start', { method: 'POST', body: '{}' });
-                await status();
-            } catch (error) {
-                configError.textContent = error.message;
-            }
-        });
-
-        document.getElementById('broadcast').addEventListener('click', async () => {
-            messageError.textContent = '';
-            const input = document.getElementById('broadcast-text');
-            try {
-                await api('/admin/broadcast', { method: 'POST', body: JSON.stringify({ message: input.value }) });
-                input.value = '';
-                await status();
-            } catch (error) {
-                messageError.textContent = error.message;
-            }
-        });
-
-        document.getElementById('private-send').addEventListener('click', async () => {
-            messageError.textContent = '';
-            const input = document.getElementById('private-text');
-            const target = document.getElementById('private-target');
-            try {
-                await api('/admin/private', {
-                    method: 'POST',
-                    body: JSON.stringify({ player_id: Number(target.value), message: input.value })
-                });
-                input.value = '';
-                await status();
-            } catch (error) {
-                messageError.textContent = error.message;
-            }
-        });
-
-        async function bootstrap() {
-            const response = await fetch('/admin/bootstrap');
-            const publicStatus = await response.json();
-            passwordConfigured = publicStatus.password_configured;
-            document.getElementById('auth-description').textContent = passwordConfigured
-                ? '请输入管理员密码进入控制台。'
-                : '首次启动游戏时，请设置管理员密码。';
-            document.getElementById('auth-submit').textContent = passwordConfigured ? '进入控制台' : '设置密码并进入';
-            if (token) {
-                try {
-                    await status();
-                    auth.classList.add('hidden');
-                    consoleEl.classList.remove('hidden');
-                } catch (_) {
-                    sessionStorage.removeItem('adminToken');
-                    token = null;
-                }
-            }
-        }
-
-        bootstrap();
-        setInterval(() => {
-            if (token && !consoleEl.classList.contains('hidden')) status().catch(() => {});
-        }, 2000);
+        document.getElementById('refresh').addEventListener('click', loadRooms);
+        loadRooms();
+        setInterval(loadRooms, 4000);
     </script>
 </body>
 </html>

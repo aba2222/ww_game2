@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+:root,
+body[data-theme="eclipse"] {
+  --bg-base: #0b0e18;
+  --bg-elevated: #14192a;
+  --glass-surface: rgba(15, 20, 35, 0.72);
+  --glass-surface-strong: rgba(17, 23, 41, 0.88);
+  --glass-surface-subtle: rgba(232, 199, 123, 0.06);
+  --glass-solid: rgba(15, 20, 35, 0.96);
+  --glass-border: rgba(232, 199, 123, 0.22);
+  --glass-border-strong: rgba(232, 199, 123, 0.44);
+  --glass-highlight: rgba(255, 244, 214, 0.22);
+  --glass-shadow: 0 18px 46px rgba(2, 5, 14, 0.46);
+
+  --text-primary: #f6f2e8;
+  --text-secondary: #c8d0e2;
+  --text-muted: #8b96b0;
+
+  --accent-ice: #72d5ff;
+  --accent-ice-soft: rgba(114, 213, 255, 0.16);
+  --accent-gold: #e8c77b;
+  --accent-gold-soft: rgba(232, 199, 123, 0.18);
+  --accent-crimson: #ef6f7a;
+  --accent-crimson-soft: rgba(239, 111, 122, 0.18);
+  --accent-emerald: #63d3a4;
+  --accent-emerald-soft: rgba(99, 211, 164, 0.16);
+
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+body[data-theme="daylight"] {
+  --bg-base: #ede6da;
+  --bg-elevated: #f8f4ec;
+  --glass-surface: rgba(252, 249, 242, 0.80);
+  --glass-surface-strong: rgba(255, 253, 248, 0.92);
+  --glass-surface-subtle: rgba(176, 129, 45, 0.06);
+  --glass-solid: rgba(252, 248, 240, 0.97);
+  --glass-border: rgba(176, 129, 45, 0.24);
+  --glass-border-strong: rgba(176, 129, 45, 0.44);
+  --glass-highlight: rgba(255, 253, 244, 0.88);
+  --glass-shadow: 0 14px 36px rgba(48, 36, 18, 0.12);
+
+  --text-primary: #1c202c;
+  --text-secondary: #434b5c;
+  --text-muted: #6e7688;
+
+  --accent-ice: #226fa8;
+  --accent-ice-soft: rgba(34, 111, 168, 0.13);
+  --accent-gold: #b0812d;
+  --accent-gold-soft: rgba(176, 129, 45, 0.14);
+  --accent-crimson: #c24955;
+  --accent-crimson-soft: rgba(194, 73, 85, 0.13);
+  --accent-emerald: #1f825b;
+  --accent-emerald-soft: rgba(31, 130, 91, 0.13);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #app {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  /* Zero-flicker Astral Express obsidian-brass glass surface */
+  .ec-glass {
+    position: relative;
+    background: var(--glass-surface);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px rgba(232, 199, 123, 0.08),
+      var(--glass-shadow);
+  }
+
+  .ec-glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(135deg, rgba(255, 244, 214, 0.09), transparent 34%, rgba(114, 213, 255, 0.03) 100%);
+  }
+
+  /* NOTE: never set position:relative on ec-glass-strong so utility fixed/absolute always win */
+  .ec-glass-strong {
+    background: var(--glass-surface-strong);
+    border: 1px solid var(--glass-border-strong);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px rgba(232, 199, 123, 0.1),
+      var(--glass-shadow);
+  }
+
+  /* HSR signature horizontal champagne-gold hairline */
+  .hsr-divider {
+    height: 1px;
+    width: 100%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--accent-gold) 22%,
+      var(--glass-highlight) 50%,
+      var(--accent-gold) 78%,
+      transparent 100%
+    );
+    opacity: 0.65;
+  }
+
+  /* HSR champagne-gold primary CTA button */
+  .hsr-btn-gold {
+    background: linear-gradient(180deg, #f0d38c 0%, #d8b062 100%);
+    color: #0e121f;
+    border: 1px solid rgba(255, 246, 222, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 20px rgba(216, 176, 98, 0.24);
+  }
+
+  .hsr-btn-gold:hover:not(:disabled) {
+    background: linear-gradient(180deg, #f6de9e 0%, #e0ba6c 100%);
+  }
+
+  /* Low-effects fallback disables backdrop-filter entirely */
+  body[data-low-effects="1"] .ec-glass,
+  body[data-low-effects="1"] .ec-glass-strong {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--glass-solid);
+  }
+
+  /* Pure opacity golden speaker ring (never animates box-shadow!) */
+  .speaker-ring::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    border: 2px solid var(--accent-gold);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms ease;
+  }
+
+  .speaker-ring.is-active::after {
+    opacity: 1;
+  }
+
+  /* 3D Role Reveal Ticket Flip */
+  .flip-perspective {
+    perspective: 1100px;
+  }
+
+  .flip-inner {
+    transform-style: preserve-3d;
+    transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .flip-inner.is-flipped {
+    transform: rotateY(180deg);
+  }
+
+  .flip-face {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .flip-back {
+    transform: rotateY(180deg);
+  }
+
+  .stream-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 3px;
+    vertical-align: -2px;
+    background: var(--accent-gold);
+    animation: cursorBlink 900ms steps(1) infinite;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--glass-border-strong);
+  border-radius: 999px;
+}
+
+@keyframes cursorBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes hsrShineSweep {
+  0% { transform: translateX(-125%) rotate(16deg); opacity: 0; }
+  20% { opacity: 0.92; }
+  80% { opacity: 0.72; }
+  100% { transform: translateX(135%) rotate(16deg); opacity: 0; }
+}
+
+@keyframes hsrWarpStreaks {
+  0% { transform: scale(0.76); opacity: 0; }
+  28% { opacity: 0.95; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+@keyframes hsrDawnSweep {
+  0% { transform: translateX(-115%) skewX(-18deg); opacity: 0; }
+  26% { opacity: 0.86; }
+  100% { transform: translateX(115%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes hsrCutInRibbon {
+  0% { transform: translateX(-14%); opacity: 0; }
+  18% { transform: translateX(0); opacity: 1; }
+  82% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(14%); opacity: 0; }
+}
+
+@keyframes hsrPkLeft {
+  0% { transform: translateX(-45%); opacity: 0; }
+  25% { transform: translateX(0); opacity: 1; }
+  82% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(-20%); opacity: 0; }
+}
+
+@keyframes hsrPkRight {
+  0% { transform: translateX(45%); opacity: 0; }
+  25% { transform: translateX(0); opacity: 1; }
+  82% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(20%); opacity: 0; }
+}
+
+@keyframes hsrTitleFade {
+  0% { transform: translateY(10px) scale(0.96); opacity: 0; }
+  22% { transform: translateY(0) scale(1); opacity: 1; }
+  78% { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(-6px) scale(1.02); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

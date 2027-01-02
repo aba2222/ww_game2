@@ -1,397 +1,472 @@
-import asyncio
-from collections import Counter
 from contextlib import asynccontextmanager
-import hashlib
-import hmac
-from pathlib import Path
-import secrets
-
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
 import json
-
-from constants import Tag
-from game import game_main
-from player import Player, manager
-from protocol import stage_name
-from state import GameState
-
 import logging
+import time
+from pathlib import Path
+from typing import Any, Dict
+
+import httpx
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse
+
+from core.benchmark import run_benchmark_suite
+from core.engine import RoomManager
+from core.journal import build_review_report, export_replay
+from core.models import AI_DIFFICULTY_PROFILES, ANIME_CHARACTERS, PRESETS, Phase, ROLE_INFO
+from core.trace import create_branch_room
+
 logging.basicConfig(level=logging.INFO)
 
-import random
-roles = [
-    ("Wolf", [Tag.WEREWOLF, Tag.ALIVE]),
-    ("WolfKing", [Tag.WOLFKING, Tag.ALIVE]),
-    ("Witch", [Tag.WITCH, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
-    ("Seer", [Tag.SEER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
-#    ("Hunter", [Tag.HUNTER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
-    ("Guard", [Tag.GUARD, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE]),
-    ("Villager", [Tag.VILLAGER, Tag.GOODPERSON, Tag.ALIVE]),
-]
+rooms = RoomManager()
 
-ROLE_TAGS = {
-    "Wolf": [Tag.WEREWOLF, Tag.ALIVE],
-    "WolfKing": [Tag.WOLFKING, Tag.ALIVE],
-    "Witch": [Tag.WITCH, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
-    "Seer": [Tag.SEER, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
-    "Guard": [Tag.GUARD, Tag.GOD, Tag.GOODPERSON, Tag.ALIVE],
-    "Villager": [Tag.VILLAGER, Tag.GOODPERSON, Tag.ALIVE],
-}
-
-def create_players(role_list):
-    random.shuffle(role_list)
-
-    players = []
-
-    for player_id, (name, tags) in enumerate(role_list):
-        players.append(
-            Player(
-                player_id,
-                name,
-                tags,
-                f"token_{player_id}"
-            )
-        )
-
-    return players
-
-players = create_players(roles)
-
-state = GameState(players)
-manager.set_player_count(len(players))
-game_start_event = asyncio.Event()
-game_started = False
-game_config_complete = False
-lobby_open = False
-identities_visible = True
-role_assignment_mode = "manual"
-role_counts = {"Wolf": 1, "WolfKing": 1, "Witch": 1, "Seer": 1, "Guard": 1, "Villager": 1}
-admin_password_salt = None
-admin_password_hash = None
-admin_token = None
-
-
-def hash_password(password, salt):
-    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200_000)
-
-
-def require_admin(x_admin_token: str = Header(default=None)):
-    if not admin_token or not hmac.compare_digest(x_admin_token or "", admin_token):
-        raise HTTPException(status_code=401, detail="管理员未登录")
-    return True
-
-
-def require_unstarted():
-    if game_started:
-        raise HTTPException(status_code=409, detail="游戏已经开始，不能修改配置")
-
-
-def get_admin_snapshot():
-    identities_revealable = identities_visible
-    players_info = []
-    for i, player in enumerate(players):
-        players_info.append({
-            "id": i,
-            "identity": player.get_identity() if identities_revealable else "未知",
-            "alive": Tag.ALIVE in player.get_tags(),
-            "tags": [tag.name for tag in player.get_tags()] if identities_revealable else [],
-            "connected": manager.active_connections[i] is not None,
-            "token": player.token,
-        })
-    return {
-        "game_started": game_started,
-        "config_complete": game_config_complete,
-        "lobby_open": lobby_open,
-        "identities_visible": identities_visible,
-        "role_assignment_mode": role_assignment_mode,
-        "role_config_hidden": not identities_visible or role_assignment_mode == "random",
-        "role_counts": role_counts,
-        "player_count": len(players),
-        "password_configured": admin_password_hash is not None,
-        "stage": stage_name(state.current_stage),
-        "players": players_info,
-        "history": state.admin_message_history[-100:],
-    }
-
-
-def configure_roles(role_names, assignment="manual", requested_role_counts=None):
-    global role_counts
-    if requested_role_counts is not None:
-        if not isinstance(requested_role_counts, dict):
-            raise HTTPException(status_code=400, detail="角色数量配置格式错误")
-        invalid_roles = [name for name in requested_role_counts if name not in ROLE_TAGS]
-        if invalid_roles:
-            raise HTTPException(status_code=400, detail=f"未知角色: {', '.join(invalid_roles)}")
-        normalized_counts = {}
-        for role_name in ROLE_TAGS:
-            count = requested_role_counts.get(role_name, 0)
-            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-                raise HTTPException(status_code=400, detail=f"{role_name} 数量无效")
-            normalized_counts[role_name] = count
-        if sum(normalized_counts.values()) != len(players):
-            raise HTTPException(status_code=400, detail="角色数量与玩家数量不一致")
-        role_counts = normalized_counts
-
-    if assignment == "random":
-        role_names = [
-            role_name
-            for role_name, count in role_counts.items()
-            for _ in range(count)
-        ]
-    if len(role_names) != len(players):
-        raise HTTPException(status_code=400, detail="角色数量与玩家数量不一致")
-    invalid_roles = [name for name in role_names if name not in ROLE_TAGS]
-    if invalid_roles:
-        raise HTTPException(status_code=400, detail=f"未知角色: {', '.join(invalid_roles)}")
-    enabled_roles = {name for name, count in role_counts.items() if count > 0}
-    disabled_roles = [name for name in role_names if name not in enabled_roles]
-    if disabled_roles:
-        raise HTTPException(status_code=400, detail="角色配置包含未启用的角色")
-    role_name_counts = Counter(role_names)
-    enabled_role_counts = {
-        role_name: count
-        for role_name, count in role_counts.items()
-        if count > 0
-    }
-    if assignment == "manual" and role_name_counts != Counter(enabled_role_counts):
-        raise HTTPException(status_code=400, detail="角色数量配置与手动分配不一致")
-
-    assigned_roles = list(role_names)
-    if assignment == "random":
-        random.shuffle(assigned_roles)
-    elif assignment != "manual":
-        raise HTTPException(status_code=400, detail="未知角色分配方式")
-
-    for player, role_name in zip(players, assigned_roles):
-        player.set_role(role_name, ROLE_TAGS[role_name])
-
-
-async def broadcast_admin_message(message, scope="broadcast", recipient=None):
-    event = {
-        "type": "admin",
-        "scope": scope,
-        "player": "管理员",
-        "msg": message,
-    }
-    if recipient is not None:
-        event["recipient"] = recipient
-    state.admin_message_history.append(event)
-    if recipient is None:
-        await manager.broadcast(json.dumps(event, ensure_ascii=False))
-    else:
-        await manager.send_personal_message(json.dumps(event, ensure_ascii=False), recipient)
-
-async def wait_for_game_start():
-    await game_start_event.wait()
-    await manager.broadcast(json.dumps({
-        "type": "game_start",
-        "duration": 10,
-        "msg": "身份已确认，游戏即将开始",
-    }, ensure_ascii=False))
-    await asyncio.sleep(10)
-    await game_main(state)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    game_task = asyncio.create_task(wait_for_game_start())
-    yield
-    game_task.cancel()
+    rooms.start_gc_loop(interval=60.0)
+    try:
+        yield
+    finally:
+        rooms.stop_gc_loop()
 
-app = FastAPI(lifespan=lifespan)
 
-@app.post("/start")
-async def start_game(x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    if not game_config_complete:
-        raise HTTPException(status_code=409, detail="请先完成角色配置")
-    global game_started
-    if game_started:
-        return {"status": "started"}
-    game_started = True
-    game_start_event.set()
-    return {"status": "started"}
+app = FastAPI(title="Eclipse Council · Werewolf AI v3.5", lifespan=lifespan)
 
-@app.get("/")
-async def game():
-    template_path = Path(__file__).resolve().parent / "templates" / "game.html"
-    return FileResponse(template_path)
+BASE_DIR = Path(__file__).resolve().parent
+TEMPLATES_DIR = BASE_DIR / "templates"
+FRONTEND_DIST_DIR = BASE_DIR / "frontend" / "dist"
 
-@app.get("/admin")
-@app.get("/admin/")
-async def admin():
-    template_path = Path(__file__).resolve().parent / "templates" / "admin.html"
-    return FileResponse(template_path)
 
-@app.get("/game-status")
-async def game_status():
+@app.get("/api/meta")
+async def get_meta():
     return {
-        "ready": lobby_open or (game_started and game_config_complete),
-        "started": game_started,
-        "config_complete": game_config_complete,
-        "lobby_open": lobby_open,
+        "presets": PRESETS,
+        "roles": {r.value: info for r, info in ROLE_INFO.items()},
+        "characters": ANIME_CHARACTERS,
+        "ai_difficulties": AI_DIFFICULTY_PROFILES,
     }
 
-@app.post("/admin/configuration")
-async def configure_players(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    require_unstarted()
 
-    count = payload.get("player_count")
-    tokens = payload.get("tokens")
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-        raise HTTPException(status_code=400, detail="玩家数量必须是正整数")
-    if tokens is None:
-        tokens = [f"token_{player_id}" for player_id in range(count)]
-    if not isinstance(tokens, list) or len(tokens) != count:
-        raise HTTPException(status_code=400, detail="token 数量必须与玩家数量一致")
-    if any(not isinstance(token, str) or not token.strip() for token in tokens):
-        raise HTTPException(status_code=400, detail="token 不能为空")
+@app.get("/api/rooms")
+async def list_rooms():
+    return {"rooms": rooms.list_rooms()}
 
-    global players, state, lobby_open, game_config_complete, role_counts
-    players = [
-        Player(player_id, "Villager", [Tag.VILLAGER, Tag.ALIVE], token.strip())
-        for player_id, token in enumerate(tokens)
-    ]
-    state = GameState(players)
-    manager.set_player_count(count)
-    lobby_open = False
-    game_config_complete = False
-    role_counts = {role_name: 0 for role_name in ROLE_TAGS}
-    role_counts["Villager"] = count
-    return {"status": "configured", "player_count": count, "tokens": tokens}
 
-@app.post("/admin/lobby")
-async def set_lobby_open(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    require_unstarted()
-    open_lobby = payload.get("open")
-    if not isinstance(open_lobby, bool):
-        raise HTTPException(status_code=400, detail="open 必须是布尔值")
-    if open_lobby and not game_config_complete:
-        raise HTTPException(status_code=409, detail="请先保存角色配置")
-    global lobby_open
-    lobby_open = open_lobby
-    return {"status": "open" if lobby_open else "closed", "lobby_open": lobby_open}
+@app.post("/api/rooms")
+async def create_room(payload: Dict[str, Any]):
+    session_id = str(payload.get("session_id", "")).strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识")
+    name = str(payload.get("name", "旅人")).strip() or "旅人"
+    preset = str(payload.get("preset", "6p"))
+    auto_fill_ai = bool(payload.get("auto_fill_ai", True))
+    spectator = bool(payload.get("spectator", False))
+    ai_config = payload.get("ai") if isinstance(payload.get("ai"), dict) else None
 
-@app.post("/admin/identity-visibility")
-async def set_identity_visibility(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    visible = payload.get("visible")
-    if not isinstance(visible, bool):
-        raise HTTPException(status_code=400, detail="visible 必须是布尔值")
-    global identities_visible
-    identities_visible = visible
-    return {"status": "visible" if visible else "hidden", "identities_visible": visible}
+    custom_fields = (
+        "role_counts",
+        "win_rule",
+        "enable_sheriff",
+        "witch_self_save_first_night",
+        "double_detonate_voids_badge",
+        "wwk_drag_disables_hunter",
+        "first_night_dead_can_run_sheriff",
+        "competitive_night_mask",
+        "fixed_night_window",
+        "enable_challenges",
+        "ai_difficulty",
+    )
+    custom_config = {k: payload[k] for k in custom_fields if k in payload}
+    if preset == "custom" and "preset" not in custom_config:
+        custom_config["preset"] = "custom"
 
-@app.get("/admin/bootstrap")
-async def admin_bootstrap():
-    return {"password_configured": admin_password_hash is not None}
+    try:
+        room = rooms.create_room(
+            host_session_id=session_id,
+            host_name=name,
+            preset=preset,
+            auto_fill_ai=auto_fill_ai,
+            spectator=spectator,
+            ai_config=ai_config,
+            custom_config=custom_config or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"code": room.code, "state": room.build_state_for(session_id)}
 
-@app.post("/admin/password")
-async def set_admin_password(payload: dict):
-    global admin_password_salt, admin_password_hash, admin_token
-    if admin_password_hash is not None:
-        raise HTTPException(status_code=409, detail="管理员密码已设置，请使用登录")
-    password = payload.get("password")
-    if not isinstance(password, str) or len(password) < 6:
-        raise HTTPException(status_code=400, detail="管理员密码至少需要 6 位")
-    admin_password_salt = secrets.token_bytes(16)
-    admin_password_hash = hash_password(password, admin_password_salt)
-    admin_token = secrets.token_urlsafe(32)
-    return {"token": admin_token}
 
-@app.post("/admin/login")
-async def login_admin(payload: dict):
-    password = payload.get("password")
-    if admin_password_hash is None:
-        raise HTTPException(status_code=409, detail="管理员密码尚未设置")
-    if not isinstance(password, str):
-        raise HTTPException(status_code=401, detail="密码错误")
-    candidate = hash_password(password, admin_password_salt)
-    if not hmac.compare_digest(candidate, admin_password_hash):
-        raise HTTPException(status_code=401, detail="密码错误")
-    global admin_token
-    admin_token = secrets.token_urlsafe(32)
-    return {"token": admin_token}
+@app.post("/api/ai/test")
+async def test_ai_connection(payload: Dict[str, Any]):
+    base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+    api_key = str(payload.get("api_key") or "").strip()
+    model = str(payload.get("model") or "").strip()
+    if not base_url or not api_key or not model:
+        raise HTTPException(status_code=400, detail="请填写完整的 Base URL、模型名与 API Key")
+    t0 = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await client.post(
+                f"{base_url}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "max_tokens": 8,
+                    "messages": [{"role": "user", "content": "Reply OK"}],
+                },
+            )
+        latency_ms = int(round((time.monotonic() - t0) * 1000))
+        if resp.status_code != 200:
+            return {"ok": False, "status_code": resp.status_code, "detail": f"接口返回 HTTP {resp.status_code}", "latency_ms": latency_ms}
+        reply = ""
+        try:
+            reply = str(resp.json()["choices"][0]["message"]["content"]).strip()[:40]
+        except Exception:
+            reply = "OK"
+        return {"ok": True, "model": model, "latency_ms": latency_ms, "reply": reply}
+    except Exception as exc:
+        latency_ms = int(round((time.monotonic() - t0) * 1000))
+        return {"ok": False, "status_code": 0, "detail": f"连接失败：{type(exc).__name__}", "latency_ms": latency_ms}
 
-@app.get("/admin/status")
-async def admin_status(x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    return get_admin_snapshot()
 
-@app.post("/admin/roles")
-async def set_roles(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    require_unstarted()
-    role_names = payload.get("roles")
-    role_count_payload = payload.get("role_counts")
-    assignment = payload.get("assignment", "manual")
-    if not identities_visible:
-        assignment = "random"
-    if assignment == "random":
-        if not isinstance(role_count_payload, dict):
-            raise HTTPException(status_code=400, detail="随机分配必须配置角色数量")
-        configure_roles([], assignment, role_count_payload)
-    else:
-        if not isinstance(role_names, list):
-            raise HTTPException(status_code=400, detail="roles 必须是角色数组")
-        configure_roles(role_names, assignment, role_count_payload)
-    global game_config_complete, role_assignment_mode
-    role_assignment_mode = assignment
-    game_config_complete = True
-    return {"status": "configured", "roles": role_names}
+@app.post("/api/rooms/{code}/join")
+async def join_room(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在或已关闭")
+    session_id = str(payload.get("session_id", "")).strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识")
+    name = str(payload.get("name", "旅人")).strip() or "旅人"
+    spectator = bool(payload.get("spectator", False))
+    preferred_seat = payload.get("seat_id")
+    room.join_human(session_id, name, preferred_seat=preferred_seat, spectator=spectator)
+    await room.broadcast_snapshot()
+    return {"code": room.code, "state": room.build_state_for(session_id)}
 
-@app.post("/admin/broadcast")
-async def broadcast(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    message = payload.get("message")
-    if not isinstance(message, str) or not message.strip():
+
+@app.post("/api/rooms/{code}/config")
+async def update_room_config(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可修改房间配置")
+    try:
+        room.update_config(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok", "config": room.config.to_dict()}
+
+
+@app.post("/api/rooms/{code}/seats/{seat_id}/toggle-ai")
+async def toggle_seat_ai(code: str, seat_id: int, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可调整座位")
+    try:
+        room.toggle_seat_ai(seat_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok"}
+
+
+@app.post("/api/rooms/{code}/seats/{seat_id}/ai-model")
+async def bind_seat_ai_model(code: str, seat_id: int, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可绑定座位模型")
+    try:
+        meta = room.set_seat_ai_model(seat_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok", "seat_id": seat_id, "ai": meta}
+
+
+@app.post("/api/rooms/{code}/seats/{seat_id}/sit")
+async def sit_on_seat(code: str, seat_id: int, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识")
+    name = str(payload.get("name", "旅人")).strip() or "旅人"
+    try:
+        room.sit_human(session_id, name, seat_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok", "state": room.build_state_for(session_id)}
+
+
+@app.post("/api/rooms/{code}/seats/{seat_id}/character")
+async def change_seat_character(code: str, seat_id: int, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    character_id = str(payload.get("character_id", "")).strip()
+    if not session_id or not character_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识或角色ID")
+    try:
+        room.set_seat_character(session_id, seat_id, character_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok", "state": room.build_state_for(session_id)}
+
+
+@app.post("/api/rooms/{code}/branch")
+async def branch_room_from_checkpoint(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    checkpoint_id = str(payload.get("checkpoint_id", "")).strip()
+    if not session_id or not checkpoint_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识或检查点ID")
+    try:
+        branch = await create_branch_room(rooms, room, checkpoint_id, session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"code": branch.code, "state": branch.build_state_for(session_id)}
+
+
+@app.post("/api/rooms/{code}/prefer-role")
+async def prefer_role(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识")
+    role_key = str(payload.get("role", "random")).strip()
+    try:
+        room.set_preferred_role(session_id, role_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await room.broadcast_snapshot()
+    return {"status": "ok", "preferred_role": room.config.preferred_roles.get(session_id, "random")}
+
+
+@app.post("/api/rooms/{code}/clock")
+async def control_clock(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="缺少会话标识")
+    try:
+        await room.handle_clock_control(session_id, payload)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "status": "ok",
+        "clock": room.clock.to_dict(
+            can_control=room._can_control_clock(session_id),
+            god_view_enabled=session_id in room.god_view_sessions,
+            can_toggle_god_view=room._can_toggle_god_view(session_id),
+        ),
+    }
+
+
+@app.get("/api/rooms/{code}/review")
+async def get_review(code: str, session_id: str = ""):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    if room.phase != Phase.GAME_OVER and not (session_id and room._is_god_viewer(session_id)):
+        raise HTTPException(status_code=403, detail="仅对局结束或观战/上帝视角可查看全知复盘")
+    return build_review_report(room)
+
+
+@app.get("/api/rooms/{code}/replay")
+async def get_replay(code: str, scope: str = "public", format: str = "json", session_id: str = ""):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    try:
+        content, media_type = export_replay(room, scope=scope, session_id=session_id or None, fmt=format)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    ext = "md" if format == "markdown" else "json"
+    return PlainTextResponse(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="eclipse_{room.code}_{scope}.{ext}"'},
+    )
+
+
+@app.post("/api/benchmark/run")
+async def run_benchmark(payload: Dict[str, Any] = None):
+    ai_cfg = payload.get("ai") if isinstance(payload, dict) and isinstance(payload.get("ai"), dict) else None
+    return await run_benchmark_suite(ai_cfg)
+
+
+@app.post("/api/rooms/{code}/fill-ai")
+async def fill_ai(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可操作")
+    room.fill_ai()
+    await room.broadcast_snapshot()
+    return {"status": "ok"}
+
+
+@app.post("/api/rooms/{code}/start")
+async def start_room(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可启动游戏")
+    try:
+        await room.start_game()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "started"}
+
+
+@app.post("/api/rooms/{code}/reset")
+async def reset_room(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    session_id = str(payload.get("session_id", "")).strip()
+    if session_id != room.host_session_id:
+        raise HTTPException(status_code=403, detail="仅房主可重置房间")
+    await room.reset_to_lobby()
+    return {"status": "reset"}
+
+
+@app.post("/api/rooms/{code}/broadcast")
+async def admin_broadcast(code: str, payload: Dict[str, Any]):
+    room = rooms.get_room(code)
+    if not room:
+        raise HTTPException(status_code=404, detail="房间不存在")
+    text = str(payload.get("message", "")).strip()
+    if not text:
         raise HTTPException(status_code=400, detail="消息不能为空")
-    await broadcast_admin_message(message.strip())
+    await room.add_message("admin", text, sender_name="法官", channel="public")
     return {"status": "sent"}
 
-@app.post("/admin/private")
-async def private_message(payload: dict, x_admin_token: str = Header(default=None)):
-    require_admin(x_admin_token)
-    message = payload.get("message")
-    player_id = payload.get("player_id")
-    if not isinstance(message, str) or not message.strip():
-        raise HTTPException(status_code=400, detail="消息不能为空")
-    if not isinstance(player_id, int) or isinstance(player_id, bool) or not 0 <= player_id < len(players):
-        raise HTTPException(status_code=400, detail="无效的玩家编号")
-    await broadcast_admin_message(message.strip(), scope="private", recipient=player_id)
-    return {"status": "sent"}
 
-@app.post("/admin/start")
-async def admin_start(x_admin_token: str = Header(default=None)):
-    return await start_game(x_admin_token)
-
-@app.websocket("/ws/{player_id}")
-async def websocket_endpoint(websocket: WebSocket, player_id: int, token: str = None):
-    # 身份验证逻辑
-    if player_id < 0 or player_id >= len(players) or players[player_id].token != token:
-        await websocket.accept() # 必须先 accept 才能关闭并发送状态码，或者直接拒绝握手
-        await websocket.close(code=1008) # 1008: Policy Violation
-        logging.warning(f"Authentication failed for player_id: {player_id}, token: {token}")
-        return
-
-    if not lobby_open and not game_started:
+@app.websocket("/ws/room/{code}")
+async def room_websocket(
+    websocket: WebSocket,
+    code: str,
+    session_id: str = "",
+    name: str = "旅人",
+    spectator: int = 0,
+    last_seq: int = 0,
+):
+    room = rooms.get_room(code)
+    if not room or not session_id:
         await websocket.accept()
         await websocket.close(code=1008)
-        logging.warning(f"Player {player_id} attempted to join before game configuration")
         return
 
-    await manager.connect(player_id, websocket)
-    
-    # 连接成功后立即发送状态同步快照
-    snapshot = state.get_snapshot(player_id)
-    await manager.send_personal_message(json.dumps(snapshot), player_id)
+    await websocket.accept()
+    room.join_human(session_id, name, spectator=bool(spectator))
+    room.connections[session_id] = websocket
+    missed = room.get_missed_events(session_id, last_seq) if last_seq > 0 else None
+    if missed is not None:
+        for env in missed:
+            await room._send_json(session_id, env)
+        await room._send_json(session_id, {"type": "event", "seq": room._next_seq_for(session_id), "event": {"type": "sync_complete"}})
+    else:
+        await room.broadcast_snapshot()
 
     try:
         while True:
-            await state.get_new_message(player_id, await websocket.receive_text())
+            raw = await websocket.receive_text()
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                await room.handle_client_message(session_id, data)
     except WebSocketDisconnect:
-        await manager.broadcast(json.dumps({"type": "system", "msg": f"{player_id} exit the game"}))
+        pass
     finally:
-        manager.disconnect(player_id, websocket)
+        if room.connections.get(session_id) == websocket:
+            room.connections.pop(session_id, None)
+            await room.handle_disconnect(session_id)
+
+
+@app.get("/assets/{asset_path:path}")
+async def serve_frontend_asset(asset_path: str):
+    assets_root = (FRONTEND_DIST_DIR / "assets").resolve()
+    target = (assets_root / asset_path).resolve()
+    if not str(target).startswith(str(assets_root)) or not target.is_file():
+        raise HTTPException(status_code=404, detail="资源不存在")
+    return FileResponse(target)
+
+
+@app.get("/role-cards/{file_path:path}")
+async def serve_role_card(file_path: str):
+    dist_cards = (FRONTEND_DIST_DIR / "role-cards").resolve()
+    public_cards = (BASE_DIR / "frontend" / "public" / "role-cards").resolve()
+    for root in (dist_cards, public_cards):
+        target = (root / file_path).resolve()
+        if str(target).startswith(str(root)) and target.is_file():
+            return FileResponse(target)
+    raise HTTPException(status_code=404, detail="卡面资源不存在")
+
+
+@app.get("/portraits/{file_path:path}")
+async def serve_portrait(file_path: str):
+    dist_portraits = (FRONTEND_DIST_DIR / "portraits").resolve()
+    public_portraits = (BASE_DIR / "frontend" / "public" / "portraits").resolve()
+    for root in (dist_portraits, public_portraits):
+        target = (root / file_path).resolve()
+        if str(target).startswith(str(root)) and target.is_file():
+            return FileResponse(target)
+    raise HTTPException(status_code=404, detail="立绘资源不存在")
+
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+async def serve_favicon():
+    for candidate in (
+        FRONTEND_DIST_DIR / "favicon.svg",
+        BASE_DIR / "frontend" / "public" / "favicon.svg",
+    ):
+        if candidate.is_file():
+            return FileResponse(candidate, media_type="image/svg+xml")
+    raise HTTPException(status_code=404, detail="图标资源不存在")
+
+
+@app.get("/admin")
+@app.get("/admin/")
+async def admin_page():
+    return FileResponse(TEMPLATES_DIR / "admin.html")
+
+
+@app.get("/")
+async def index():
+    dist_index = FRONTEND_DIST_DIR / "index.html"
+    if dist_index.is_file():
+        return FileResponse(dist_index)
+    return FileResponse(TEMPLATES_DIR / "game.html")
