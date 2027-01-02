@@ -26,7 +26,19 @@ export const useUiStore = defineStore('ui', () => {
   const activeDrawerTab = ref<DrawerTab>('log')
   const inspectedSeatId = ref<number | null>(null)
   const pendingTarget = ref<number | null>(null)
+  const pendingDanceTargets = ref<number[]>([])
   const catchUpSummary = ref<CatchUpSummary | null>(null)
+
+  function toggleDanceTarget(seatId: number) {
+    const idx = pendingDanceTargets.value.indexOf(seatId)
+    if (idx !== -1) {
+      pendingDanceTargets.value.splice(idx, 1)
+    } else if (pendingDanceTargets.value.length < 3) {
+      pendingDanceTargets.value.push(seatId)
+    } else {
+      showToast('舞池最多只能选择 3 名玩家')
+    }
+  }
 
   const settingsOpen = ref(false)
   const aiSettingsOpen = ref(false)
@@ -126,6 +138,8 @@ export const useUiStore = defineStore('ui', () => {
     activeDrawerTab,
     inspectedSeatId,
     pendingTarget,
+    pendingDanceTargets,
+    toggleDanceTarget,
     catchUpSummary,
     settingsOpen,
     aiSettingsOpen,

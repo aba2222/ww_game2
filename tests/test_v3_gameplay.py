@@ -11,8 +11,8 @@ class WerewolfV3GameplayTests(unittest.TestCase):
         main.rooms.rooms.clear()
 
     def test_all_presets_and_roles_consistent(self):
-        self.assertEqual(12, len(ROLE_INFO))
-        expected_presets = {"6p", "9p", "12p_idiot", "12p", "12p_wwk", "12p_beauty", "12p_dream"}
+        self.assertEqual(14, len(ROLE_INFO))
+        expected_presets = {"6p", "9p", "12p_idiot", "12p", "12p_wwk", "12p_beauty", "12p_dream", "12p_masquerade"}
         self.assertEqual(expected_presets, set(PRESETS.keys()))
         for key, preset in PRESETS.items():
             total = sum(preset["roles"].values())

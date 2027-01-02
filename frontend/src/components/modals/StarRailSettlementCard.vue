@@ -26,7 +26,7 @@ const cardMeta = computed(() => getRoleCardMeta(myHighlight.value?.role || game.
 const chMeta = computed(() => getCharacterStyle(myHighlight.value?.character_id))
 const isWin = computed(() => {
   if (!myHighlight.value || !game.winner) return false
-  const isWolf = ['wolf', 'wolf_king', 'white_wolf_king', 'wolf_beauty'].includes(myHighlight.value.role || '')
+  const isWolf = ['wolf', 'wolf_king', 'white_wolf_king', 'wolf_beauty', 'masquerade'].includes(myHighlight.value.role || '')
   return (game.winner === 'wolf' && isWolf) || (game.winner === 'good' && !isWolf)
 })
 

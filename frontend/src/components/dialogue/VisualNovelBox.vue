@@ -51,6 +51,15 @@ const noticeText = computed(() => {
   if (game.phase === 'night_wolf_beauty' && game.wolfBeauty) {
     return `狼美人提示：请选择一名非狼玩家魅惑（你不可自爆）`
   }
+  if (game.phase === 'night_dancer' && game.dancer) {
+    return `舞者提示：选择 3 名未共舞玩家入舞池（已共舞：${game.dancer.danced_seats.length ? game.dancer.danced_seats.join('、') + '号' : '无'}）`
+  }
+  if (game.phase === 'night_masquerade_check' && game.masquerade) {
+    return `假面提示：选择 1 名存活玩家探查其是否在今晚舞池中（免疫女巫毒药）`
+  }
+  if (game.phase === 'night_masquerade_mask' && game.masquerade) {
+    return `假面提示：可为 1 人戴上面具反转其舞池结算阵营（上晚：${game.masquerade.last_mask_target ? game.masquerade.last_mask_target + '号' : '无'}，不可连戴）`
+  }
   if (game.phase === 'night_witch' && game.witch && game.permissions.action_purpose === 'night_witch_save' && game.witch.wolf_victim) {
     return `女巫密报：今晚 ${game.witch.wolf_victim}号 中刀，是否使用解药？`
   }
@@ -68,7 +77,10 @@ const noticeToneClass = computed(() => {
     game.phase === 'night_witch' ||
     game.phase === 'night_dreamcatcher' ||
     game.phase === 'night_gravekeeper' ||
-    game.phase === 'night_wolf_beauty'
+    game.phase === 'night_wolf_beauty' ||
+    game.phase === 'night_dancer' ||
+    game.phase === 'night_masquerade_check' ||
+    game.phase === 'night_masquerade_mask'
   ) {
     return 'text-[var(--accent-gold)]'
   }
@@ -78,6 +90,9 @@ const noticeToneClass = computed(() => {
 const actionVerb = computed(() => {
   const map: Record<string, string> = {
     night_dreamcatcher: '摄梦',
+    night_dancer: '邀入舞池',
+    night_masquerade_check: '查验舞池',
+    night_masquerade_mask: '赐予面具',
     night_guard: '守护',
     night_wolf: '落刀',
     night_wolf_beauty: '魅惑',
@@ -99,6 +114,8 @@ const actionVerb = computed(() => {
 const skipLabel = computed(() => {
   const map: Record<string, string> = {
     night_dreamcatcher: '今晚不摄',
+    night_masquerade_check: '跳过查验',
+    night_masquerade_mask: '不戴面具',
     night_guard: '今晚空守',
     night_wolf: '放弃落刀',
     night_wolf_beauty: '放弃魅惑',
@@ -183,6 +200,17 @@ function submitAction(target: number | null) {
   ui.showToast(target === null ? '已提交：跳过 / 弃权' : `已提交目标：${target}号`)
 }
 
+function submitDancePool() {
+  if (ui.pendingDanceTargets.length !== 3) {
+    ui.showToast('请先在圆桌选择 3 名玩家')
+    return
+  }
+  const targets = [...ui.pendingDanceTargets]
+  ui.pendingDanceTargets = []
+  game.sendWs({ type: 'action', targets })
+  ui.showToast(`已开启舞池：${targets.map((id) => `${id}号`).join('、')}`)
+}
+
 function syncWolfPlan(target: number) {
   game.sendWs({ type: 'wolf_plan', target })
   ui.showToast(`已向狼队友同步拟刀：${target}号`)
@@ -244,6 +272,36 @@ function insertMention(seatId: number) {
       <div class="text-xs text-[var(--text-primary)]">「{{ game.activeChallenge.question }}」</div>
       <div class="text-[10px] text-[var(--text-secondary)] truncate border-l-2 border-[var(--accent-gold)] pl-2">
         原话：{{ game.activeChallenge.quote_excerpt }}
+      </div>
+    </div>
+
+    <!-- Dancer 3-Seat Pool Confirm Bar -->
+    <div
+      v-if="game.phase === 'night_dancer' && game.permissions.can_act && game.permissions.action_purpose === 'night_dancer'"
+      class="mb-2 ec-glass-strong rounded-2xl px-4 py-2 flex items-center justify-between gap-3 border border-[var(--accent-gold)]/65 flex-wrap"
+    >
+      <div class="text-xs md:text-sm font-medium text-[var(--text-primary)]">
+        舞池共舞：已选 <strong class="text-[var(--accent-gold)] tabular-nums">{{ ui.pendingDanceTargets.length }}/3</strong>
+        <span v-if="ui.pendingDanceTargets.length" class="ml-2 text-xs text-[var(--accent-ice)]">
+          {{ ui.pendingDanceTargets.map((id) => `${id}号`).join('、') }}
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="px-3 py-1 rounded-full text-xs border border-[var(--glass-border)] text-[var(--text-secondary)] cursor-pointer"
+          @click="ui.pendingDanceTargets = []"
+        >
+          清空
+        </button>
+        <button
+          type="button"
+          :disabled="ui.pendingDanceTargets.length !== 3 || game.syncing"
+          class="px-3.5 py-1 rounded-full text-xs font-semibold bg-[var(--accent-gold)] text-[#101522] cursor-pointer disabled:opacity-40"
+          @click="submitDancePool"
+        >
+          确认开启舞池
+        </button>
       </div>
     </div>
 

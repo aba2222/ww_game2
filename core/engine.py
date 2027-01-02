@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 _NIGHT_SUBPHASES: Set[Phase] = {
     Phase.NIGHT_DREAMCATCHER,
+    Phase.NIGHT_DANCER,
+    Phase.NIGHT_MASQUERADE_CHECK,
+    Phase.NIGHT_MASQUERADE_MASK,
     Phase.NIGHT_GUARD,
     Phase.NIGHT_WOLF,
     Phase.NIGHT_WOLF_BEAUTY,
@@ -132,6 +135,11 @@ class GameRoom:
         self.last_dream_day: int = -1
         self.night_dream_target: Optional[int] = None
         self.night_charm_target: Optional[int] = None
+        self.danced_seats: Set[int] = set()
+        self.night_dance_pool: List[int] = []
+        self.night_mask_target: Optional[int] = None
+        self.last_mask_target: Optional[int] = None
+        self.masquerade_checks: List[Dict[str, Any]] = []
 
         # Clock, Journal, Memory, Review & Lifecycle
         self.clock = GameClock()
@@ -468,6 +476,8 @@ class GameRoom:
             self.config.preset = preset
             self.config.player_count = p["player_count"]
             self.config.role_counts = dict(p["roles"])
+            if preset == "12p_masquerade" and "witch_self_save_first_night" not in payload:
+                self.config.witch_self_save_first_night = False
             self._init_seats(p["player_count"])
             if payload.get("auto_fill_ai", True):
                 self.fill_ai()
@@ -486,7 +496,7 @@ class GameRoom:
                 total += raw_val
             if total < 4 or total > 12:
                 raise ValueError("总人数需在 4 至 12 人之间")
-            wolves = cleaned["wolf"] + cleaned["wolf_king"] + cleaned["white_wolf_king"] + cleaned["wolf_beauty"]
+            wolves = cleaned["wolf"] + cleaned["wolf_king"] + cleaned["white_wolf_king"] + cleaned["wolf_beauty"] + cleaned["masquerade"]
             if wolves < 1:
                 raise ValueError("至少需要 1 名狼人阵营角色")
             good = total - wolves
@@ -589,7 +599,7 @@ class GameRoom:
             seat.expression = "neutral"
             seat.wolf_tactic = ""
 
-        ai_wolves = [s for s in self.seats if s.is_ai and s.is_wolf()]
+        ai_wolves = [s for s in self.seats if s.is_ai and s.is_pack_wolf()]
         if ai_wolves:
             random.shuffle(ai_wolves)
             tactics = ["jump", "charge", "hook"]
@@ -616,6 +626,11 @@ class GameRoom:
         self.last_dream_day = -1
         self.night_dream_target = None
         self.night_charm_target = None
+        self.danced_seats = set()
+        self.night_dance_pool = []
+        self.night_mask_target = None
+        self.last_mask_target = None
+        self.masquerade_checks = []
         self.pending_night_resolution = None
         self._night_masked_sent_for_day = -1
         self.seer_checks = {}
@@ -680,6 +695,11 @@ class GameRoom:
         self.fake_checks = {}
         self.vote_history = []
         self.night_history = []
+        self.danced_seats = set()
+        self.night_dance_pool = []
+        self.night_mask_target = None
+        self.last_mask_target = None
+        self.masquerade_checks = []
         self.pending_night_resolution = None
         self.god_view_sessions.clear()
         self.active_challenge = None
@@ -749,13 +769,18 @@ class GameRoom:
             return False
         role_map = {
             Phase.NIGHT_GUARD: (Role.GUARD,),
-            Phase.NIGHT_WOLF: (Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY),
+            Phase.NIGHT_WOLF: (Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY, Role.MASQUERADE),
             Phase.NIGHT_WITCH: (Role.WITCH,),
             Phase.NIGHT_SEER: (Role.SEER,),
             Phase.NIGHT_GRAVEKEEPER: (Role.GRAVEKEEPER,),
             Phase.NIGHT_DREAMCATCHER: (Role.DREAMCATCHER,),
+            Phase.NIGHT_DANCER: (Role.DANCER,),
+            Phase.NIGHT_MASQUERADE_CHECK: (Role.MASQUERADE,),
+            Phase.NIGHT_MASQUERADE_MASK: (Role.MASQUERADE,),
             Phase.NIGHT_WOLF_BEAUTY: (Role.WOLF_BEAUTY,),
         }
+        if phase == Phase.NIGHT_WOLF:
+            return self._can_seat_use_wolf_channel(seat)
         return seat.role in role_map.get(phase, ())
 
     def _next_seq(self) -> int:
@@ -806,6 +831,16 @@ class GameRoom:
             expected += 1
         return missed
 
+    def _masquerade_inherited_knife(self) -> bool:
+        return not any(s.alive and s.is_pack_wolf() for s in self.seats)
+
+    def _can_seat_use_wolf_channel(self, seat: Optional[Seat]) -> bool:
+        if seat is None:
+            return False
+        if seat.is_pack_wolf():
+            return True
+        return seat.role == Role.MASQUERADE and self._masquerade_inherited_knife()
+
     async def emit_event(
         self,
         event_type: str,
@@ -821,7 +856,7 @@ class GameRoom:
             allowed = False
             if is_god or channel == "public":
                 allowed = True
-            elif channel == "wolf" and seat and seat.is_wolf():
+            elif channel == "wolf" and self._can_seat_use_wolf_channel(seat):
                 allowed = True
             elif visible_to is not None and seat and seat.seat_id in visible_to:
                 allowed = True
@@ -1029,7 +1064,7 @@ class GameRoom:
         if seat is None:
             return False
         if entry["channel"] == "wolf":
-            return seat.is_wolf()
+            return self._can_seat_use_wolf_channel(seat)
         if entry["visible_to"] is not None:
             return seat.seat_id in entry["visible_to"]
         return False
@@ -1052,7 +1087,7 @@ class GameRoom:
         if self.phase == Phase.LOBBY:
             return True
         if self.phase == Phase.NIGHT_WOLF:
-            return seat.alive and seat.is_wolf()
+            return seat.alive and self._can_seat_use_wolf_channel(seat)
         if self.phase in (Phase.SHERIFF_SPEECH, Phase.SHERIFF_PK_SPEECH, Phase.DAY_SPEECH, Phase.DAY_PK_SPEECH, Phase.TESTAMENT, Phase.CHALLENGE_RESPONSE):
             return self.current_speaker == seat.seat_id
         return False
@@ -1064,7 +1099,7 @@ class GameRoom:
         can_detonate = (
             my_seat is not None
             and my_seat.alive
-            and my_seat.is_wolf()
+            and my_seat.is_pack_wolf()
             and my_seat.role != Role.WOLF_BEAUTY
             and self.phase in _DETONATE_ALLOWED_PHASES
         )
@@ -1124,6 +1159,8 @@ class GameRoom:
             "gravekeeper": None,
             "dreamcatcher": None,
             "wolf_beauty": None,
+            "dancer": None,
+            "masquerade": None,
         }
         if my_seat and my_seat.role == Role.WITCH:
             ctxs["witch"] = {
@@ -1139,6 +1176,17 @@ class GameRoom:
             ctxs["dreamcatcher"] = {"last_dream_target": self.last_dream_target}
         if my_seat and my_seat.role == Role.WOLF_BEAUTY:
             ctxs["wolf_beauty"] = {"charm_target": self.night_charm_target}
+        if my_seat and my_seat.role == Role.DANCER:
+            ctxs["dancer"] = {
+                "danced_seats": sorted(self.danced_seats),
+                "current_pool": list(self.night_dance_pool),
+            }
+        if my_seat and my_seat.role == Role.MASQUERADE:
+            ctxs["masquerade"] = {
+                "last_mask_target": self.last_mask_target,
+                "checks": list(self.masquerade_checks),
+                "inherited_knife": self._masquerade_inherited_knife(),
+            }
         return perms, ctxs
 
     def build_state_for(self, session_id: str) -> Dict[str, Any]:
@@ -1150,7 +1198,7 @@ class GameRoom:
         seats_payload = []
         for s in self.seats:
             show_role = reveal_all or s.idiot_revealed or (my_seat is not None and s.seat_id == my_seat.seat_id)
-            wolf_ally = my_seat is not None and my_seat.is_wolf() and s.is_wolf() and self.phase != Phase.LOBBY
+            wolf_ally = my_seat is not None and my_seat.is_pack_wolf() and s.is_pack_wolf() and self.phase != Phase.LOBBY
             role_val = s.role.value if (s.role and (show_role or wolf_ally)) else None
             seer_verdict = None
             if my_seat and my_seat.role == Role.SEER and s.seat_id in self.seer_checks:
@@ -1211,7 +1259,7 @@ class GameRoom:
         ]
 
         wolf_plans_visible = {}
-        if (my_seat and my_seat.is_wolf()) or reveal_all:
+        if self._can_seat_use_wolf_channel(my_seat) or reveal_all:
             wolf_plans_visible = {str(k): v for k, v in self.wolf_plans.items()}
 
         # Observer-filtered phase progress (strictly masked during competitive night)
@@ -1473,7 +1521,7 @@ class GameRoom:
                     self._speech_end_event.set()
 
             elif msg_type == "wolf_plan":
-                if seat and seat.alive and seat.is_wolf() and self.phase == Phase.NIGHT_WOLF:
+                if seat and seat.alive and self._can_seat_use_wolf_channel(seat) and self.phase == Phase.NIGHT_WOLF:
                     target = data.get("target")
                     if target is None or (_is_strict_int(target) and target in self.valid_targets):
                         self.wolf_plans[seat.seat_id] = target
@@ -1486,22 +1534,37 @@ class GameRoom:
             elif msg_type == "action":
                 if not seat or seat.seat_id not in self.eligible_actors or seat.seat_id in self.submitted_actions:
                     return
-                target = data.get("target")
-                if target is None:
-                    if not self.allow_skip_action:
+                if self.action_purpose == "night_dancer":
+                    raw_targets = data.get("targets")
+                    if raw_targets is None and self.allow_skip_action:
+                        self.submitted_actions[seat.seat_id] = None
+                    elif (
+                        isinstance(raw_targets, list)
+                        and len(raw_targets) == 3
+                        and all(_is_strict_int(t) and t in self.valid_targets for t in raw_targets)
+                        and len(set(raw_targets)) == 3
+                    ):
+                        self.submitted_actions[seat.seat_id] = list(raw_targets)
+                    else:
+                        await _ack("rejected")
                         return
-                    self.submitted_actions[seat.seat_id] = None
-                elif _is_strict_int(target) and target in self.valid_targets:
-                    self.submitted_actions[seat.seat_id] = target
-                    if self.phase == Phase.NIGHT_WOLF:
-                        self.wolf_plans[seat.seat_id] = target
-                        await self.emit_event(
-                            "wolf_plan_updated",
-                            {"plans": {str(k): v for k, v in self.wolf_plans.items()}},
-                            channel="wolf",
-                        )
                 else:
-                    return
+                    target = data.get("target")
+                    if target is None:
+                        if not self.allow_skip_action:
+                            return
+                        self.submitted_actions[seat.seat_id] = None
+                    elif _is_strict_int(target) and target in self.valid_targets:
+                        self.submitted_actions[seat.seat_id] = target
+                        if self.phase == Phase.NIGHT_WOLF:
+                            self.wolf_plans[seat.seat_id] = target
+                            await self.emit_event(
+                                "wolf_plan_updated",
+                                {"plans": {str(k): v for k, v in self.wolf_plans.items()}},
+                                channel="wolf",
+                            )
+                    else:
+                        return
                 await self._emit_vote_progress(len(self.submitted_actions), len(self.eligible_actors))
                 await self.emit_permissions()
                 await _ack("accepted")
@@ -1589,7 +1652,7 @@ class GameRoom:
                 if (
                     seat
                     and seat.alive
-                    and seat.is_wolf()
+                    and seat.is_pack_wolf()
                     and seat.role != Role.WOLF_BEAUTY
                     and self.phase in _DETONATE_ALLOWED_PHASES
                 ):
@@ -2081,18 +2144,47 @@ class GameRoom:
         if dreamed is not None and dreamed == self.last_dream_target and self.last_dream_day == self.day - 1:
             add_cause(dreamed, DeathCause.DREAM_OVERDOSE)
 
-        # Wolf kill (Dreamcatcher protects against wolf kill)
+        # Dancer self-in-pool wolf shield (protects all 3 dancers from tonight's wolf kill)
+        dance_shield: Set[int] = set()
+        if len(self.night_dance_pool) == 3 and any(
+            self.get_seat(sid) and self.get_seat(sid).role == Role.DANCER for sid in self.night_dance_pool
+        ):
+            dance_shield = set(self.night_dance_pool)
+
+        # Wolf kill (Dreamcatcher & Dancer self-pool protect against wolf kill)
         wt = self.night_wolf_target
-        if wt is not None and wt != dreamed:
+        if wt is not None and wt != dreamed and wt not in dance_shield:
             if wt == self.night_guard_target and wt == self.night_witch_save:
                 add_cause(wt, DeathCause.GUARD_WITCH_CONFLICT)
             elif wt != self.night_guard_target and wt != self.night_witch_save:
                 add_cause(wt, DeathCause.WOLF_KILL)
 
-        # Witch poison (Dreamcatcher protects against poison)
+        # Witch poison (Dreamcatcher protects; Dancer & Masquerade are innately immune to poison)
         pt = self.night_witch_poison
         if pt is not None and pt != dreamed:
-            add_cause(pt, DeathCause.POISON)
+            p_seat = self.get_seat(pt)
+            if p_seat and p_seat.role not in (Role.DANCER, Role.MASQUERADE):
+                add_cause(pt, DeathCause.POISON)
+
+        # Dance pool minority elimination (Masquerade mask flips that player's faction for calculation)
+        if len(self.night_dance_pool) == 3:
+            eff_wolves: List[int] = []
+            eff_goods: List[int] = []
+            for sid in self.night_dance_pool:
+                ds = self.get_seat(sid)
+                if not ds or not ds.alive:
+                    continue
+                is_w = ds.is_wolf()
+                if self.night_mask_target == sid:
+                    is_w = not is_w
+                if is_w:
+                    eff_wolves.append(sid)
+                else:
+                    eff_goods.append(sid)
+            if len(eff_wolves) == 1 and len(eff_goods) >= 2:
+                add_cause(eff_wolves[0], DeathCause.DANCE_ELIMINATION)
+            elif len(eff_goods) == 1 and len(eff_wolves) >= 2:
+                add_cause(eff_goods[0], DeathCause.DANCE_ELIMINATION)
 
         # Dreamcatcher night-death link: if Dreamcatcher dies tonight, dreamed player dies too
         if dreamed is not None and dreamed not in deaths:
@@ -2114,6 +2206,8 @@ class GameRoom:
             witch_poison=pt,
             dream_target=dreamed,
             charm_target=self.night_charm_target,
+            dance_pool=list(self.night_dance_pool),
+            mask_target=self.night_mask_target,
             gravekeeper_verdict=self.gravekeeper_verdicts[-1] if (self.gravekeeper_verdicts and self.gravekeeper_verdicts[-1].get("day") == self.day) else None,
         )
         self.pending_night_resolution = res
@@ -2125,6 +2219,8 @@ class GameRoom:
             "witch_poison": pt,
             "dream_target": dreamed,
             "charm_target": self.night_charm_target,
+            "dance_pool": list(self.night_dance_pool),
+            "mask_target": self.night_mask_target,
             "deaths": sorted(deaths.keys()),
         })
         self.journal.record(
@@ -2431,6 +2527,8 @@ class GameRoom:
                     self.night_witch_poison = None
                     self.night_dream_target = None
                     self.night_charm_target = None
+                    self.night_dance_pool = []
+                    self.night_mask_target = None
                     self.pending_night_resolution = None
                     self.wolf_plans = {}
                     self.current_pk_candidates = []
@@ -2458,6 +2556,83 @@ class GameRoom:
                     else:
                         await self._run_decoy_night_window(min(ns, 2))
 
+                # 0.5 Dancer (Day 2+) & Masquerade (Check + Mask after Dancer, before Wolves)
+                if not skip_night and not skip_to_purpose and self.day >= 2 and self._has_role_in_game(Role.DANCER):
+                    dancers = self._role_alive_ids([Role.DANCER])
+                    eligible_dancers = [tid for tid in self._alive_ids() if tid not in self.danced_seats]
+                    if dancers and len(eligible_dancers) >= 3:
+                        did = dancers[0]
+                        await self.add_message(
+                            "private",
+                            "舞者请睁眼，选择 3 名尚未进入过舞池的存活玩家共舞（可选自己以免疫当夜狼刀）。",
+                            channel="private",
+                            visible_to={did},
+                        )
+                        res = await self._collect_actions(
+                            Phase.NIGHT_DANCER,
+                            ns + 6,
+                            [did],
+                            eligible_dancers,
+                            "night_dancer",
+                            allow_skip=False,
+                        )
+                        chosen_pool = res.get(did)
+                        if isinstance(chosen_pool, list) and len(chosen_pool) == 3:
+                            self.night_dance_pool = sorted(chosen_pool)
+                            self.danced_seats.update(self.night_dance_pool)
+                            pool_txt = "、".join(f"{x}号" for x in self.night_dance_pool)
+                            self._record_timeline("舞者开舞", f"{did}号舞者邀 {pool_txt} 进入舞池", "night")
+                            await self.add_message("private", f"你今晚邀请了 {pool_txt} 进入舞池。", channel="private", visible_to={did})
+                    else:
+                        await self._run_decoy_night_window(min(ns, 2))
+
+                if not skip_night and not skip_to_purpose and self.day >= 2 and self._has_role_in_game(Role.MASQUERADE):
+                    masks = self._role_alive_ids([Role.MASQUERADE])
+                    if masks and len(self.night_dance_pool) == 3:
+                        mid = masks[0]
+                        await self.add_message("private", "假面请睁眼：先查验 1 名存活玩家是否在今晚的舞池中。", channel="private", visible_to={mid})
+                        chk_res = await self._collect_actions(
+                            Phase.NIGHT_MASQUERADE_CHECK,
+                            min(ns, 16),
+                            [mid],
+                            self._alive_ids(),
+                            "night_masquerade_check",
+                            allow_skip=True,
+                        )
+                        chk_t = chk_res.get(mid)
+                        if chk_t is not None:
+                            in_pool = chk_t in self.night_dance_pool
+                            self.masquerade_checks.append({"day": self.day, "seat_id": chk_t, "in_pool": in_pool})
+                            await self.add_message(
+                                "private",
+                                f"舞池查验：{chk_t}号 {'在今晚舞池中' if in_pool else '不在今晚舞池中'}。",
+                                channel="private",
+                                visible_to={mid},
+                            )
+                        valid_mask = [tid for tid in self._alive_ids() if tid != self.last_mask_target]
+                        await self.add_message(
+                            "private",
+                            f"是否为 1 名玩家戴上面具以反转其舞池阵营结算？（上晚：{self.last_mask_target or '无'}，不可连戴）",
+                            channel="private",
+                            visible_to={mid},
+                        )
+                        m_res = await self._collect_actions(
+                            Phase.NIGHT_MASQUERADE_MASK,
+                            min(ns, 16),
+                            [mid],
+                            valid_mask,
+                            "night_masquerade_mask",
+                            allow_skip=True,
+                        )
+                        mt = m_res.get(mid)
+                        self.night_mask_target = mt
+                        self.last_mask_target = mt
+                        if mt is not None:
+                            self._record_timeline("假面赐具", f"{mid}号假面将面具戴在 {mt}号 身上", "danger")
+                            await self.add_message("private", f"你今晚将面具戴在了 {mt}号 身上。", channel="private", visible_to={mid})
+                    else:
+                        await self._run_decoy_night_window(min(ns, 2))
+
                 # 1. Guard
                 if not skip_night and not skip_to_purpose and self._has_role_in_game(Role.GUARD):
                     guards = self._role_alive_ids([Role.GUARD])
@@ -2482,8 +2657,9 @@ class GameRoom:
                     else:
                         await self._run_decoy_night_window(min(ns, 2))
 
-                # 2. Wolves (including Wolf King, White Wolf King, Wolf Beauty)
-                wolves = self._role_alive_ids([Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY])
+                # 2. Wolves (pack wolves first; Masquerade solo-inherits the knife once all pack wolves are out)
+                pack_wolves = self._role_alive_ids([Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY])
+                wolves = pack_wolves if pack_wolves else self._role_alive_ids([Role.MASQUERADE])
                 if not skip_night and not skip_to_purpose and wolves:
                     await self.add_message("private", "狼人请睁眼，在狼队频道商议并统一今晚刀口。", channel="wolf")
                     res = await self._collect_actions(
@@ -3000,6 +3176,7 @@ class RoomManager:
             preset=preset if preset in PRESETS else ("custom" if preset == "custom" else "6p"),
             player_count=p["player_count"],
             role_counts=dict(p["roles"]),
+            witch_self_save_first_night=(False if preset == "12p_masquerade" else True),
         )
         if ai_config:
             cfg.ai = AIConfig(

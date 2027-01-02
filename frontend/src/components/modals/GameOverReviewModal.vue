@@ -30,7 +30,7 @@ const open = computed({
   },
 })
 
-const wolfRoles = new Set(['wolf', 'wolf_king', 'white_wolf_king', 'wolf_beauty'])
+const wolfRoles = new Set(['wolf', 'wolf_king', 'white_wolf_king', 'wolf_beauty', 'masquerade'])
 
 function markLabel(seatId: number) {
   const m = notebook.getEntry(seatId).mark
@@ -172,6 +172,8 @@ const notebookAccuracy = computed(() => {
                   狼刀 {{ na.wolf_target || '空' }} · 守 {{ na.guard_target || '空' }} · 救 {{ na.witch_save || '无' }} · 毒 {{ na.witch_poison || '无' }}
                   <span v-if="na.dream_target"> · 梦 {{ na.dream_target }}</span>
                   <span v-if="na.charm_target"> · 魅 {{ na.charm_target }}</span>
+                  <span v-if="na.dance_pool?.length"> · 舞池 {{ na.dance_pool.join(',') }}号</span>
+                  <span v-if="na.mask_target"> · 假面 {{ na.mask_target }}号</span>
                   · 出局 {{ na.deaths.length ? na.deaths.join(',') + '号' : '平安夜' }}
                 </div>
               </div>

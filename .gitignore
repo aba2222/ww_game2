@@ -223,3 +223,6 @@ node_modules/
 
 # Local agent metadata
 .agent/
+
+# Local demo video output
+astral_council_v4_demo.mp4

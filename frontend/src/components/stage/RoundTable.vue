@@ -47,6 +47,10 @@ function handleSeatClick(seat: Seat) {
     return
   }
   if (isSelectable(seat.seat_id)) {
+    if (game.permissions.action_purpose === 'night_dancer') {
+      ui.toggleDanceTarget(seat.seat_id)
+      return
+    }
     if (ui.pendingTarget === seat.seat_id) {
       ui.pendingTarget = null
       game.sendWs({ type: 'action', target: seat.seat_id })
@@ -95,8 +99,8 @@ function toneClass(tone: string) {
           class="speaker-ring relative rounded-2xl p-1.5 transition-transform duration-200 ease-out"
           :class="[
             seat.seat_id === game.currentSpeaker ? 'is-active scale-105' : 'group-hover:scale-[1.03]',
-            ui.pendingTarget === seat.seat_id ? 'ring-2 ring-[var(--accent-gold)]' : '',
-            isSelectable(seat.seat_id) && ui.pendingTarget !== seat.seat_id ? 'ring-1 ring-[var(--accent-ice)]/75' : '',
+            ui.pendingTarget === seat.seat_id || ui.pendingDanceTargets.includes(seat.seat_id) ? 'ring-2 ring-[var(--accent-gold)]' : '',
+            isSelectable(seat.seat_id) && ui.pendingTarget !== seat.seat_id && !ui.pendingDanceTargets.includes(seat.seat_id) ? 'ring-1 ring-[var(--accent-ice)]/75' : '',
             seat.alive ? 'ec-glass' : 'ec-glass opacity-45 grayscale',
           ]"
         >
@@ -110,6 +114,12 @@ function toneClass(tone: string) {
             />
             <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums bg-[#0b0e18]/78 border border-[var(--accent-gold)]/45 text-[var(--accent-gold)]">
               {{ String(seat.seat_id).padStart(2, '0') }}
+            </span>
+            <span
+              v-if="ui.pendingDanceTargets.includes(seat.seat_id)"
+              class="absolute top-1 right-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-[var(--accent-gold)] text-[#101522]"
+            >
+              舞池
             </span>
 
             <!-- Info Inspector Button (works even while targeting!) -->

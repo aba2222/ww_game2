@@ -7,12 +7,14 @@ import type {
   CheckpointSummary,
   ClockState,
   CustomBoardTemplate,
+  DancerContext,
   DreamcatcherContext,
   GameEvent,
   GameMessage,
   GameStateSnapshot,
   GravekeeperContext,
   GuardContext,
+  MasqueradeContext,
   Permissions,
   Phase,
   PhaseProgress,
@@ -35,6 +37,9 @@ export const PHASE_LABELS: Record<Phase, string> = {
   reveal: '底牌揭晓',
   night_action: '暗夜降临',
   night_dreamcatcher: '摄梦入眠',
+  night_dancer: '舞者开舞',
+  night_masquerade_check: '假面探池',
+  night_masquerade_mask: '假面赐具',
   night_guard: '守卫巡夜',
   night_wolf: '狼群暗议',
   night_wolf_beauty: '狼魅低语',
@@ -66,6 +71,9 @@ export const PHASE_HINTS: Record<Phase, string> = {
   reveal: '请记住你的秘密身份，月蚀即将降临',
   night_action: '天黑请闭眼，暗夜行动进行中，请静候黎明到来',
   night_dreamcatcher: '摄梦人请选择今晚入梦目标（连续两晚同目标将梦死）',
+  night_dancer: '舞者请点击圆桌选择 3 名未共舞玩家进入舞池（自参时 3 人免疫狼刀）',
+  night_masquerade_check: '假面请选择 1 名玩家查验其是否在今晚舞池中',
+  night_masquerade_mask: '假面可为 1 名玩家戴上面具（反转其舞池结算阵营，不可连戴）',
   night_guard: '守卫请选择今晚守护的座位（不可连续两晚守护同一人）',
   night_wolf: '狼队夜间协同中：可标记拟击杀目标并统一刀口',
   night_wolf_beauty: '狼美人请选择今晚魅惑一名非狼玩家',
@@ -214,6 +222,8 @@ export const useGameStore = defineStore('game', () => {
   const gravekeeper = ref<GravekeeperContext | null>(null)
   const dreamcatcher = ref<DreamcatcherContext | null>(null)
   const wolfBeauty = ref<WolfBeautyContext | null>(null)
+  const dancer = ref<DancerContext | null>(null)
+  const masquerade = ref<MasqueradeContext | null>(null)
   const winner = ref<'good' | 'wolf' | null>(null)
   const winReason = ref('')
   const timeline = ref<TimelineEntry[]>([])
@@ -363,6 +373,9 @@ export const useGameStore = defineStore('game', () => {
     gravekeeper.value = snap.gravekeeper ?? null
     dreamcatcher.value = snap.dreamcatcher ?? null
     wolfBeauty.value = snap.wolf_beauty ?? null
+    dancer.value = snap.dancer ?? null
+    masquerade.value = snap.masquerade ?? null
+    ui.pendingDanceTargets = []
     winner.value = snap.winner
     winReason.value = snap.win_reason
     timeline.value = snap.timeline ?? []
@@ -429,6 +442,7 @@ export const useGameStore = defineStore('game', () => {
         syncCountdown(ev.remaining_seconds, ev.phase_duration)
         refreshLocalPhaseProgress(ev.speaking_order)
         ui.pendingTarget = null
+        ui.pendingDanceTargets = []
         if (ev.banner) ui.showBanner(ev.banner)
 
         // Non-blocking HSR cinematic transitions (state already applied above!)
@@ -551,6 +565,8 @@ export const useGameStore = defineStore('game', () => {
         if (ev.gravekeeper !== undefined) gravekeeper.value = ev.gravekeeper
         if (ev.dreamcatcher !== undefined) dreamcatcher.value = ev.dreamcatcher
         if (ev.wolf_beauty !== undefined) wolfBeauty.value = ev.wolf_beauty
+        if (ev.dancer !== undefined) dancer.value = ev.dancer
+        if (ev.masquerade !== undefined) masquerade.value = ev.masquerade
         if (ev.permissions.can_act || ev.permissions.can_speak) {
           fx.clearBlocking()
         }
@@ -1260,6 +1276,8 @@ export const useGameStore = defineStore('game', () => {
     gravekeeper,
     dreamcatcher,
     wolfBeauty,
+    dancer,
+    masquerade,
     winner,
     winReason,
     timeline,

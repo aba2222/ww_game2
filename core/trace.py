@@ -94,6 +94,11 @@ def capture_checkpoint(room: Any, label: str, trigger_phase: str, trigger_purpos
             "night_witch_poison": room.night_witch_poison,
             "night_dream_target": room.night_dream_target,
             "night_charm_target": room.night_charm_target,
+            "danced_seats": list(room.danced_seats),
+            "night_dance_pool": list(room.night_dance_pool),
+            "night_mask_target": room.night_mask_target,
+            "last_mask_target": room.last_mask_target,
+            "masquerade_checks": copy.deepcopy(room.masquerade_checks),
             "last_exiled_seat": room.last_exiled_seat,
             "gravekeeper_verdicts": copy.deepcopy(room.gravekeeper_verdicts),
             "last_dream_target": room.last_dream_target,
@@ -146,6 +151,11 @@ async def create_branch_room(room_manager: Any, source_room: Any, checkpoint_id:
     branch.night_witch_poison = st["night_witch_poison"]
     branch.night_dream_target = st["night_dream_target"]
     branch.night_charm_target = st["night_charm_target"]
+    branch.danced_seats = set(st.get("danced_seats") or [])
+    branch.night_dance_pool = list(st.get("night_dance_pool") or [])
+    branch.night_mask_target = st.get("night_mask_target")
+    branch.last_mask_target = st.get("last_mask_target")
+    branch.masquerade_checks = copy.deepcopy(st.get("masquerade_checks") or [])
     branch.last_exiled_seat = st["last_exiled_seat"]
     branch.gravekeeper_verdicts = copy.deepcopy(st["gravekeeper_verdicts"])
     branch.last_dream_target = st["last_dream_target"]

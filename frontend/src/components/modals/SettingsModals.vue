@@ -12,6 +12,7 @@ const roleLabels: Array<[string, string]> = [
   ['wolf_king', '狼王'],
   ['white_wolf_king', '白狼王'],
   ['wolf_beauty', '狼美人'],
+  ['masquerade', '假面'],
   ['seer', '预言家'],
   ['witch', '女巫'],
   ['guard', '守卫'],
@@ -19,6 +20,7 @@ const roleLabels: Array<[string, string]> = [
   ['idiot', '白痴'],
   ['gravekeeper', '守墓人'],
   ['dreamcatcher', '摄梦人'],
+  ['dancer', '舞者'],
   ['villager', '村民'],
 ]
 
@@ -40,6 +42,7 @@ const rulesForm = reactive({
     wolf_king: 1,
     white_wolf_king: 0,
     wolf_beauty: 0,
+    masquerade: 0,
     seer: 1,
     witch: 1,
     guard: 1,
@@ -47,6 +50,7 @@ const rulesForm = reactive({
     idiot: 0,
     gravekeeper: 0,
     dreamcatcher: 0,
+    dancer: 0,
     villager: 1,
   } as Record<string, number>,
 })
@@ -72,6 +76,7 @@ watch(
         wolf_king: game.config.role_counts.wolf_king ?? 0,
         white_wolf_king: game.config.role_counts.white_wolf_king ?? 0,
         wolf_beauty: game.config.role_counts.wolf_beauty ?? 0,
+        masquerade: game.config.role_counts.masquerade ?? 0,
         seer: game.config.role_counts.seer ?? 0,
         witch: game.config.role_counts.witch ?? 0,
         guard: game.config.role_counts.guard ?? 0,
@@ -79,6 +84,7 @@ watch(
         idiot: game.config.role_counts.idiot ?? 0,
         gravekeeper: game.config.role_counts.gravekeeper ?? 0,
         dreamcatcher: game.config.role_counts.dreamcatcher ?? 0,
+        dancer: game.config.role_counts.dancer ?? 0,
         villager: game.config.role_counts.villager ?? 0,
       }
     }

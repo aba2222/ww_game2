@@ -281,6 +281,12 @@ class AIController:
         if seat.role == Role.DREAMCATCHER and self.room.last_dream_target:
             return f"我昨晚一直关注局势变化，前夜的平安和刀口逻辑值得细盘，暂先观察 @{random.choice(alive_others).seat_id}号 的表水。"
 
+        if seat.role == Role.DANCER:
+            return f"舞池的旋律还没停下，大家今天把站边说清楚，@{random.choice(alive_others).seat_id}号 你先表水。"
+
+        if seat.role == Role.MASQUERADE:
+            return f"面具之下真真假假，别急着给别人扣帽子，我先听听 @{random.choice(alive_others).seat_id}号 怎么解释票型。"
+
         # Jump Wolf pretends to be Seer with strictly consistent fake checks from stance ledger
         if seat.is_wolf() and seat.wolf_tactic == "jump" and self.room.phase in (Phase.SHERIFF_SPEECH, Phase.DAY_SPEECH):
             fake = self._get_or_make_fake_check(seat)
@@ -362,6 +368,20 @@ class AIController:
 
         if not valid_targets:
             return {"target": None, "reason": "无合法候选目标", "evidence_ids": [], "confidence": 1.0, "model": "rule"}
+
+        if purpose == "night_dancer":
+            if len(valid_targets) < 3:
+                return {"target": None, "reason": "可共舞存活人数不足3人", "evidence_ids": [], "confidence": 1.0, "model": "rule"}
+            pool = list(valid_targets)
+            chosen: List[int] = []
+            if seat.seat_id in pool and random.random() < 0.45:
+                chosen.append(seat.seat_id)
+                pool.remove(seat.seat_id)
+            random.shuffle(pool)
+            chosen.extend(pool[: 3 - len(chosen)])
+            chosen.sort()
+            self._record_metric(seat, "local-persona", (time.monotonic() - t0) * 1000)
+            return {"target": chosen, "reason": "挑选3名未共舞玩家进入舞池", "evidence_ids": [], "confidence": 0.72, "model": "local-persona"}
 
         if purpose == "sheriff_order":
             choice = random.choice([1, 2])
@@ -639,6 +659,9 @@ class AIController:
             "night_witch_save": "首夜优先救人保证好人轮次",
             "night_witch_poison": "保留或使用毒药针对可疑狼人位",
             "night_dreamcatcher": "避开连夜摄梦，保护关键神职",
+            "night_dancer": "挑选3名未共舞玩家进入舞池博弈",
+            "night_masquerade_check": "探查焦点玩家是否在今晚舞池中",
+            "night_masquerade_mask": "为舞池中关键玩家戴上面具反转结算阵营",
             "night_wolf_beauty": "魅惑高威胁非狼玩家制造殉情威慑",
             "night_gravekeeper": "确认昨日放逐玩家真实阵营",
             "day_vote": "结合公开查验、金水保护、警长归票与票型怀疑度投票",
@@ -670,6 +693,23 @@ class AIController:
         if purpose == "night_wolf_beauty":
             non_wolves = [tid for tid in valid_targets if tid != seat.seat_id and not self.room.get_seat(tid).is_wolf()]
             return random.choice(non_wolves) if non_wolves else None
+        if purpose == "night_masquerade_check":
+            return random.choice(valid_targets) if valid_targets else None
+        if purpose == "night_masquerade_mask":
+            cands = [tid for tid in valid_targets if tid != self.room.last_mask_target]
+            if not cands:
+                return None if allow_skip else valid_targets[0]
+            # Prefer a seat confirmed inside tonight's dance pool
+            for chk in reversed(self.room.masquerade_checks):
+                if chk.get("day") == self.room.day and chk.get("in_pool") and chk.get("seat_id") in cands:
+                    return chk["seat_id"]
+            return random.choice(cands) if random.random() < 0.7 else None
+        if purpose == "night_dancer":
+            if len(valid_targets) < 3:
+                return None
+            pool = list(valid_targets)
+            random.shuffle(pool)
+            return sorted(pool[:3])
         if purpose == "night_dreamcatcher":
             options = [tid for tid in valid_targets if tid != self.room.last_dream_target]
             if not options:

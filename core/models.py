@@ -8,6 +8,7 @@ class Role(str, Enum):
     WOLF_KING = "wolf_king"
     WHITE_WOLF_KING = "white_wolf_king"
     WOLF_BEAUTY = "wolf_beauty"
+    MASQUERADE = "masquerade"
     SEER = "seer"
     WITCH = "witch"
     HUNTER = "hunter"
@@ -15,6 +16,7 @@ class Role(str, Enum):
     IDIOT = "idiot"
     GRAVEKEEPER = "gravekeeper"
     DREAMCATCHER = "dreamcatcher"
+    DANCER = "dancer"
     VILLAGER = "villager"
 
 
@@ -23,6 +25,9 @@ class Phase(str, Enum):
     REVEAL = "reveal"
     NIGHT_ACTION = "night_action"
     NIGHT_DREAMCATCHER = "night_dreamcatcher"
+    NIGHT_DANCER = "night_dancer"
+    NIGHT_MASQUERADE_CHECK = "night_masquerade_check"
+    NIGHT_MASQUERADE_MASK = "night_masquerade_mask"
     NIGHT_GUARD = "night_guard"
     NIGHT_WOLF = "night_wolf"
     NIGHT_WOLF_BEAUTY = "night_wolf_beauty"
@@ -61,6 +66,7 @@ class DeathCause(str, Enum):
     DREAM_LINK = "dream_link"
     DREAM_OVERDOSE = "dream_overdose"
     CHARM_LINK = "charm_link"
+    DANCE_ELIMINATION = "dance_elimination"
 
 
 DEATH_CAUSE_LABELS: Dict[DeathCause, str] = {
@@ -75,6 +81,7 @@ DEATH_CAUSE_LABELS: Dict[DeathCause, str] = {
     DeathCause.WHITE_WOLF_DRAG: "被白狼王带走",
     DeathCause.DETONATE: "翻牌自爆",
     DeathCause.CHARM_LINK: "殉情出局",
+    DeathCause.DANCE_ELIMINATION: "夜晚出局",
 }
 
 
@@ -88,6 +95,8 @@ class NightResolution:
     witch_poison: Optional[int] = None
     dream_target: Optional[int] = None
     charm_target: Optional[int] = None
+    dance_pool: List[int] = field(default_factory=list)
+    mask_target: Optional[int] = None
     gravekeeper_verdict: Optional[Dict[str, Any]] = None
     applied: bool = False
     announced: bool = False
@@ -126,6 +135,12 @@ ROLE_INFO: Dict[Role, Dict[str, str]] = {
         "team": "wolf",
         "faction": "狼人阵营",
         "tip": "夜晚参与狼队落刀后可魅惑一名非狼玩家；狼美人出局时被魅惑者殉情且不可开枪，狼美人不可自爆。",
+    },
+    Role.MASQUERADE: {
+        "name": "假面",
+        "team": "wolf",
+        "faction": "狼人阵营",
+        "tip": "独狼不入狼队、不可自爆、免疫女巫毒药；第2夜起在舞者后睁眼查验1人是否在舞池，并可为1人戴面具（不可连戴）反转其舞池结算阵营；普狼全出局后接刀。",
     },
     Role.SEER: {
         "name": "预言家",
@@ -168,6 +183,12 @@ ROLE_INFO: Dict[Role, Dict[str, str]] = {
         "team": "god",
         "faction": "好人神职",
         "tip": "每晚令一名玩家入梦免疫狼刀与毒药；摄梦人夜死则梦游者连带死亡，连续两晚摄同一人则其梦死。",
+    },
+    Role.DANCER: {
+        "name": "舞者",
+        "team": "god",
+        "faction": "好人神职",
+        "tip": "免疫女巫毒药；第2夜起每晚选3名未共舞玩家入舞池（每人限一次），阵营少数者出局，舞者自参时舞池3人免疫当夜狼刀。",
     },
     Role.VILLAGER: {
         "name": "村民",
@@ -226,6 +247,12 @@ PRESETS: Dict[str, Dict] = {
         "desc": "3狼 1狼王 · 预女猎摄梦 · 4民",
         "player_count": 12,
         "roles": _zero_roles(wolf=3, wolf_king=1, seer=1, witch=1, hunter=1, dreamcatcher=1, villager=4),
+    },
+    "12p_masquerade": {
+        "label": "12人假面舞会",
+        "desc": "3狼 1假面 · 预女白舞 · 4民",
+        "player_count": 12,
+        "roles": _zero_roles(wolf=3, masquerade=1, seer=1, witch=1, idiot=1, dancer=1, villager=4),
     },
 }
 
@@ -381,6 +408,9 @@ class Seat:
     expression: str = "neutral"  # "neutral" | "thinking" | "surprised"
 
     def is_wolf(self) -> bool:
+        return self.role in (Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY, Role.MASQUERADE)
+
+    def is_pack_wolf(self) -> bool:
         return self.role in (Role.WOLF, Role.WOLF_KING, Role.WHITE_WOLF_KING, Role.WOLF_BEAUTY)
 
     def is_god(self) -> bool:
@@ -392,6 +422,7 @@ class Seat:
             Role.IDIOT,
             Role.GRAVEKEEPER,
             Role.DREAMCATCHER,
+            Role.DANCER,
         )
 
     def is_occupied(self) -> bool:

@@ -50,6 +50,7 @@ const roleNameMap: Record<string, string> = {
   wolf_king: '狼王',
   white_wolf_king: '白狼王',
   wolf_beauty: '狼美人',
+  masquerade: '假面',
   seer: '预言家',
   witch: '女巫',
   guard: '守卫',
@@ -57,6 +58,7 @@ const roleNameMap: Record<string, string> = {
   idiot: '白痴',
   gravekeeper: '守墓人',
   dreamcatcher: '摄梦人',
+  dancer: '舞者',
   villager: '村民',
 }
 
@@ -313,7 +315,7 @@ onMounted(async () => {
           <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--glass-border)] cursor-pointer hover:bg-[var(--glass-surface-subtle)]" @click="game.triggerDemoFlip()">预览翻牌</button>
           <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--glass-border)] cursor-pointer hover:bg-[var(--glass-surface-subtle)]" @click="game.pushDemoVote()">模拟票型</button>
           <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--glass-border)] cursor-pointer hover:bg-[var(--glass-surface-subtle)]" @click="game.triggerDemoReview()">终局复盘</button>
-          <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--accent-gold)]/55 text-[var(--accent-gold)] cursor-pointer hover:bg-[var(--accent-gold-soft)]" @click="game.previewSampleCard('seer')">全12张身份卡</button>
+          <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--accent-gold)]/55 text-[var(--accent-gold)] cursor-pointer hover:bg-[var(--accent-gold-soft)]" @click="game.previewSampleCard('seer')">全14张身份卡</button>
           <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--accent-crimson)]/55 text-[var(--accent-crimson)] cursor-pointer hover:bg-[var(--accent-crimson-soft)]" @click="game.previewDemoCutIn()">技能Cut-In</button>
           <button type="button" class="px-2.5 py-0.5 rounded-full border border-[var(--accent-ice)]/55 text-[var(--accent-ice)] cursor-pointer hover:bg-[var(--accent-ice-soft)]" @click="game.previewDemoWarp()">星海跃迁</button>
         </div>

@@ -196,6 +196,36 @@ export const ROLE_CARDS: Record<string, RoleCardMeta> = {
     bgGradient: 'linear-gradient(160deg, #332518 0%, #1f1713 58%, #0e0b0c 100%)',
     cutInTitle: '平凡的旅途',
   },
+  dancer: {
+    key: 'dancer',
+    number: '13',
+    roleName: '舞者',
+    cardTitle: '星穹圆舞曲',
+    enTitle: 'THE DANCER',
+    faction: 'god',
+    factionLabel: '好人神职',
+    quote: '「三道星轨合拢之时，少数者将落幕于舞池。」',
+    artUrl: '/role-cards/dancer.jpg',
+    artFocusY: '22%',
+    accent: '#72d5ff',
+    bgGradient: 'linear-gradient(160deg, #162b4a 0%, #111c34 58%, #080d1a 100%)',
+    cutInTitle: '星穹圆舞曲',
+  },
+  masquerade: {
+    key: 'masquerade',
+    number: '14',
+    roleName: '假面',
+    cardTitle: '假面下的真容',
+    enTitle: 'THE MASQUERADE',
+    faction: 'wolf',
+    factionLabel: '狼人阵营',
+    quote: '「戴上这半副面具，连星辰也会看错你的阵营。」',
+    artUrl: '/role-cards/masquerade.jpg',
+    artFocusY: '22%',
+    accent: '#ef6f7a',
+    bgGradient: 'linear-gradient(160deg, #301120 0%, #180b18 58%, #0b0610 100%)',
+    cutInTitle: '假面下的真容',
+  },
 }
 
 export const ALL_CARD_KEYS = [
@@ -206,11 +236,13 @@ export const ALL_CARD_KEYS = [
   'idiot',
   'gravekeeper',
   'dreamcatcher',
+  'dancer',
   'villager',
   'wolf',
   'wolf_king',
   'white_wolf_king',
   'wolf_beauty',
+  'masquerade',
 ] as const
 
 export const SAMPLE_CARD_KEYS = ['seer', 'white_wolf_king', 'villager'] as const

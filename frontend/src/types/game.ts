@@ -3,6 +3,9 @@ export type Phase =
   | 'reveal'
   | 'night_action'
   | 'night_dreamcatcher'
+  | 'night_dancer'
+  | 'night_masquerade_check'
+  | 'night_masquerade_mask'
   | 'night_guard'
   | 'night_wolf'
   | 'night_wolf_beauty'
@@ -245,6 +248,17 @@ export interface WolfBeautyContext {
   charm_target: number | null
 }
 
+export interface DancerContext {
+  danced_seats: number[]
+  current_pool: number[]
+}
+
+export interface MasqueradeContext {
+  last_mask_target: number | null
+  checks: Array<{ day: number; seat_id: number; in_pool: boolean }>
+  inherited_knife: boolean
+}
+
 export interface TimelineEntry {
   day: number
   phase: string
@@ -320,6 +334,8 @@ export interface ReviewReport {
     witch_poison: number | null
     dream_target: number | null
     charm_target: number | null
+    dance_pool?: number[]
+    mask_target?: number | null
     deaths: number[]
   }>
   vote_history: Array<{
@@ -377,6 +393,8 @@ export interface GameStateSnapshot {
   gravekeeper: GravekeeperContext | null
   dreamcatcher: DreamcatcherContext | null
   wolf_beauty: WolfBeautyContext | null
+  dancer?: DancerContext | null
+  masquerade?: MasqueradeContext | null
   winner: 'good' | 'wolf' | null
   win_reason: string
   timeline: TimelineEntry[]
@@ -414,6 +432,8 @@ export type GameEvent =
       gravekeeper?: GravekeeperContext | null
       dreamcatcher?: DreamcatcherContext | null
       wolf_beauty?: WolfBeautyContext | null
+      dancer?: DancerContext | null
+      masquerade?: MasqueradeContext | null
     }
   | ({ type: 'banner' } & BannerPayload)
 

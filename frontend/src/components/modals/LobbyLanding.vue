@@ -20,6 +20,7 @@ const roleLabels: Array<[string, string, 'wolf' | 'god' | 'villager']> = [
   ['wolf_king', '狼王', 'wolf'],
   ['white_wolf_king', '白狼王', 'wolf'],
   ['wolf_beauty', '狼美人', 'wolf'],
+  ['masquerade', '假面', 'wolf'],
   ['seer', '预言家', 'god'],
   ['witch', '女巫', 'god'],
   ['guard', '守卫', 'god'],
@@ -27,6 +28,7 @@ const roleLabels: Array<[string, string, 'wolf' | 'god' | 'villager']> = [
   ['idiot', '白痴', 'god'],
   ['gravekeeper', '守墓人', 'god'],
   ['dreamcatcher', '摄梦人', 'god'],
+  ['dancer', '舞者', 'god'],
   ['villager', '村民', 'villager'],
 ]
 
@@ -41,6 +43,7 @@ const customForm = reactive({
     wolf_king: 0,
     white_wolf_king: 0,
     wolf_beauty: 0,
+    masquerade: 0,
     seer: 1,
     witch: 1,
     guard: 0,
@@ -48,6 +51,7 @@ const customForm = reactive({
     idiot: 0,
     gravekeeper: 0,
     dreamcatcher: 0,
+    dancer: 0,
     villager: 3,
   } as Record<string, number>,
 })
@@ -56,7 +60,8 @@ const wolfCount = computed(() =>
   (customForm.role_counts.wolf || 0) +
   (customForm.role_counts.wolf_king || 0) +
   (customForm.role_counts.white_wolf_king || 0) +
-  (customForm.role_counts.wolf_beauty || 0)
+  (customForm.role_counts.wolf_beauty || 0) +
+  (customForm.role_counts.masquerade || 0)
 )
 const villagerCount = computed(() => customForm.role_counts.villager || 0)
 const godCount = computed(() =>
@@ -66,7 +71,8 @@ const godCount = computed(() =>
   (customForm.role_counts.hunter || 0) +
   (customForm.role_counts.idiot || 0) +
   (customForm.role_counts.gravekeeper || 0) +
-  (customForm.role_counts.dreamcatcher || 0)
+  (customForm.role_counts.dreamcatcher || 0) +
+  (customForm.role_counts.dancer || 0)
 )
 const totalCustom = computed(() => wolfCount.value + godCount.value + villagerCount.value)
 

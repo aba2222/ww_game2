@@ -13,6 +13,7 @@ _ROLE_WORD_TO_KEY = {
     "白痴": "idiot",
     "守墓人": "gravekeeper",
     "摄梦人": "dreamcatcher",
+    "舞者": "dancer",
     "村民": "villager",
     "平民": "villager",
     "好人": "good",
@@ -76,8 +77,8 @@ class EventJournal:
         return out
 
 
-_UNIQUE_GOD_ROLES = {"seer", "witch", "guard", "hunter", "gravekeeper", "dreamcatcher"}
-_WOLF_ROLE_KEYS = {"wolf", "wolf_king", "white_wolf_king", "wolf_beauty"}
+_UNIQUE_GOD_ROLES = {"seer", "witch", "guard", "hunter", "gravekeeper", "dreamcatcher", "dancer"}
+_WOLF_ROLE_KEYS = {"wolf", "wolf_king", "white_wolf_king", "wolf_beauty", "masquerade"}
 
 
 class BeliefTracker:
@@ -525,8 +526,8 @@ class AIMemoryStore:
 
         # Layer 3: Private Role Knowledge (ONLY own role knowledge)
         priv_lines: List[str] = []
-        if seat.is_wolf():
-            wolves = [f"{s.seat_id}号({s.name})" for s in room.seats if s.is_wolf()]
+        if seat.is_pack_wolf():
+            wolves = [f"{s.seat_id}号({s.name})" for s in room.seats if s.is_pack_wolf()]
             tactic_map = {"jump": "悍跳狼", "charge": "冲锋狼", "hook": "倒钩狼"}
             tactic_label = tactic_map.get(seat.wolf_tactic, "自由发挥")
             priv_lines.append(f"狼队友：{', '.join(wolves)}；你的战术分工：{tactic_label}。")
@@ -536,6 +537,19 @@ class AIMemoryStore:
                     priv_lines.append(f"当前狼队拟刀：{plans}。")
             if seat.role == Role.WOLF_BEAUTY and room.night_charm_target:
                 priv_lines.append(f"今晚已魅惑：{room.night_charm_target}号。")
+        elif seat.role == Role.MASQUERADE:
+            inherited = room._masquerade_inherited_knife()
+            priv_lines.append(f"你是假面（独狼，{'已接刀' if inherited else '尚未与普狼见面，不可自爆'}，免疫女巫毒药）。")
+            priv_lines.append(f"上晚面具目标：{room.last_mask_target or '无'}（不可连戴同一人）。")
+            if room.masquerade_checks:
+                chk_txt = ", ".join(
+                    f"D{c['day']}:{c['seat_id']}号={'在舞池' if c['in_pool'] else '不在舞池'}"
+                    for c in room.masquerade_checks[-6:]
+                )
+                priv_lines.append(f"舞池查验记录：{chk_txt}。")
+        if seat.role == Role.DANCER:
+            danced = sorted(room.danced_seats)
+            priv_lines.append(f"你是舞者（免疫女巫毒药）；已共舞座位：{danced or '无'}；今晚舞池：{room.night_dance_pool or '无'}。")
         if seat.role == Role.SEER and room.seer_checks:
             checks = [f"{k}号={'狼人(查杀)' if v else '好人(金水)'}" for k, v in room.seer_checks.items()]
             priv_lines.append(f"真实查验记录：{', '.join(checks)}。")
